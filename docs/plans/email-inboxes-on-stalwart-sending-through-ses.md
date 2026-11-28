@@ -183,7 +183,7 @@ the hand-made parts first and then merges (operator, 2026-11-14).
 - [x] Add the database `core/cnpg/databases/mail.yaml`, owned by `tosak`, and
       list it in `core/cnpg/kustomization.yaml`. **Done 2026-11-14**
       (`feat/mail`, 39593ff); the rehearsal's drill restored its 29 tables.
-- [ ] Add the Secrets to the Secret Catalog: SES SMTP, the Scaleway
+- [x] Add the Secrets to the Secret Catalog: SES SMTP, the Scaleway
       read-write key and the admin password (issued), and the metrics
       basic-auth password (generated); and the Scaleway read-only key for
       `pg-drill` (issued). Each bucket key's `rehearsalItem` names its
