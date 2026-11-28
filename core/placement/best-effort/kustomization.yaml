@@ -1,0 +1,53 @@
+# Best-effort placement: the cluster's own stateless services tolerate the
+# taint of a best-effort Node and prefer such a Node, so the memory they
+# request leaves the Workers of high reliability for client applications
+# (ADR 0016, Placement follows the profile; Amendment 2026-11-28).
+#
+# The preference names no Node and no site, only the reliability label that
+# kluster writes as admin. It is a preference only: with no best-effort Node,
+# or no room on one, the pods start on a Node of high reliability. It acts
+# only when a pod is scheduled, so a pod that moved off a failed best-effort
+# Node stays where it is until its next restart.
+#
+# Only services that hold no state and that the cluster can lose for a while
+# are listed here. Monitoring stays on high reliability (Prometheus,
+# Alertmanager, blackbox, kube-state-metrics, the Prometheus operator), so it
+# still reports when a best-effort Node fails. The Helm hook Jobs of these
+# charts are not listed: each runs for seconds and frees no memory.
+#
+# Each service's core directory takes this with
+# `components: [../placement/best-effort]`; a patch whose target is not in
+# that directory changes nothing. A new service is one entry below and one
+# `components:` line in its directory.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  # Argo CD: GitOps pauses while a pod moves; the desired state is in Git.
+  - path: prefer-best-effort.yaml
+    target:
+      namespace: argocd
+      kind: Deployment|StatefulSet
+      name: argocd-(application-controller|applicationset-controller|notifications-controller|redis|repo-server|server)
+  # cert-manager: issuance waits out a lost pod; renewals start 30 days early.
+  - path: prefer-best-effort.yaml
+    target:
+      namespace: cert-manager
+      kind: Deployment
+      name: cert-manager(-cainjector|-webhook)?
+  # Grafana: its dashboards come from ConfigMaps; it has no volume.
+  - path: prefer-best-effort.yaml
+    target:
+      namespace: monitoring
+      kind: Deployment
+      name: kps-grafana
+  - path: prefer-best-effort.yaml
+    target:
+      namespace: reloader
+      kind: Deployment
+      name: reloader-reloader
+  # The VPA: its admission webhook fails open (failurePolicy Ignore, 5 s).
+  - path: prefer-best-effort.yaml
+    target:
+      namespace: vpa
+      kind: Deployment
+      name: vpa-vertical-pod-autoscaler-(admission-controller|recommender|updater)

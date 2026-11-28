@@ -1,0 +1,24 @@
+# A strategic merge patch; the kind and name below are placeholders, the
+# targets in kustomization.yaml choose the objects. It replaces the pod's
+# tolerations and adds to its affinity, so a chart's pod anti-affinity stays.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: any
+spec:
+  template:
+    spec:
+      tolerations:
+        - key: tosak.net/reliability
+          operator: Equal
+          value: best-effort
+          effect: NoSchedule
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: tosak.net.node-restriction.kubernetes.io/reliability
+                    operator: In
+                    values: [best-effort]
