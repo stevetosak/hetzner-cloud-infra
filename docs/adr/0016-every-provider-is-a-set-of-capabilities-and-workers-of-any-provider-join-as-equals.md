@@ -529,3 +529,40 @@ request that pins its digest, never through the tag-bump App. It reports
 through Prometheus, with `NodeRemoved` as a notice and `NodeRemovalHeld` and
 `NodeControllerDown` as warnings in the Alert Chat, and through Events on the
 Node.
+
+**2026-11-28 — a bring-your-own machine on a public site, and where its
+endpoint lives.** Until now kluster built a byo machine only behind NAT: such a
+machine dials out, so its peers need nothing of it but its mesh address. A
+machine with a public address, the first being the OVHcloud VPS of the
+Providers Plan's part C, listens on UDP 51821 instead, and its peers must know
+the address to dial. A Hetzner server's comes from the Hetzner API; a byo
+machine has no API kluster reads. Its endpoint lives in a ConfigMap of its own,
+`kube-system/mesh-endpoints`, one data key per machine, written by `kluster
+node add` from `--endpoint`, or from `--bootstrap` when that address is public,
+and read by every mesh run. Only a public IPv4 address is accepted, and only
+for a byo machine on a site whose reach is `public`; any other entry makes the
+mesh run refuse the store, as an entry of `mesh-peers` the Node set does not
+declare does.
+
+Two other places were weighed. An `endpoint` field on the machine's entry in
+the Node set would be the simplest, reviewed in a pull request and kept across
+a rebuild, but the Node set is in a public repository, and a later self-hosted
+site with a public address would publish where it is; the mesh catalog never
+holds an endpoint for the same reason, and its guard, which fails on any field
+of `mesh-peers` beyond the site, the mesh address and the key, stays as it is.
+A provisioner that reads the address from OVHcloud's API would fit a provider
+that kluster also orders machines from, as the Elastic nodes Plan may need, but
+it needs API credentials and provider code for one machine on trial; such a
+provisioner can later write the same ConfigMap. The cost of the choice is that
+the endpoint lives only in the cluster: after a rebuild the operator gives
+`--endpoint` again, as a byo machine needs `node add` after a rebuild anyway.
+
+A public machine has no provider firewall in front of it, as the Hetzner
+servers have, and the kubelet, SSH and Flannel's VXLAN port listen on every
+address. The site firewall already drops every new connection that does not
+come over `wg-mesh` or from the machine's own pods, and on a public site it
+opens UDP 51821 alone. A test that loads the rules into network namespaces
+proves it: from the internet only the mesh port and ping pass, while SSH, the
+kubelet's port and VXLAN pass over the mesh only. The operator chose on
+2026-11-28 to prove the public path by that test and the unit tests, then on
+live with `node mesh` in Plan Mode first, without a rehearsal.

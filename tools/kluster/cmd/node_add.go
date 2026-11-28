@@ -36,6 +36,7 @@ type addFlags struct {
 	site        string // byo, first run
 	bootstrap   string // byo, second run
 	hostKey     string // byo, second run
+	endpoint    string // byo on a public site, second run
 }
 
 var nodeAddFlags addFlags
@@ -48,7 +49,7 @@ func (f addFlags) check(kind string) error {
 		wrong = append(wrong, "--server-type")
 	}
 	if kind != nodeset.ProvisionerByo {
-		for flag, v := range map[string]string{"--site": f.site, "--bootstrap": f.bootstrap, "--host-key": f.hostKey} {
+		for flag, v := range map[string]string{"--site": f.site, "--bootstrap": f.bootstrap, "--host-key": f.hostKey, "--endpoint": f.endpoint} {
 			if v != "" {
 				wrong = append(wrong, flag)
 			}
@@ -74,6 +75,8 @@ func init() {
 		"byo, second run: the address kluster logs in at the first time (the machine's own, read on its console)")
 	fl.StringVar(&nodeAddFlags.hostKey, "host-key", "",
 		"byo, second run: the SHA256 fingerprint of /etc/ssh/ssh_host_ed25519_key.pub, read on the machine's console with ssh-keygen -lf")
+	fl.StringVar(&nodeAddFlags.endpoint, "endpoint", "",
+		"byo on a public site: the public IPv4 address the mesh dials the machine at (default: --bootstrap, when that is public); a later run with it moves the address")
 }
 
 var nodeAddCmd = &cobra.Command{
@@ -85,7 +88,9 @@ var nodeAddCmd = &cobra.Command{
 		"read on its console, rotates the key, builds it, joins it to the mesh, pins its key at its mesh address " +
 		"and reaches it from then on through the Control Plane, joins it with the kubelet of a machine outside " +
 		"Hetzner, writes its profile and closes it with the site firewall " +
-		"(docs/runbook/workers.md#add-a-bring-your-own-machine). It refuses until every Node has joined the mesh " +
+		"(docs/runbook/workers.md#add-a-bring-your-own-machine). A machine on a public site is dialled by its " +
+		"peers at its endpoint, which the run writes to kube-system/mesh-endpoints: --endpoint, or --bootstrap " +
+		"when that is a public address. It refuses until every Node has joined the mesh " +
 		"and both Hetzner firewalls admit the mesh port. The rest describes the default, hcloud. " +
 		"A name the environment's Worker set does not declare gets its entry first: the " +
 		"lowest free private and VPN address and the server type (--server-type, or workers.serverType), " +

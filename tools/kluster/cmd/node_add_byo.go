@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"os"
@@ -61,15 +62,70 @@ func byoAdd(ctx context.Context, a *app, name string) error {
 	return a.buildByo(ctx, set, m)
 }
 
-// checkByoReach refuses a byo machine on a site with a public address. Its
-// peers would need that address, and neither the Node set nor the mesh store
-// holds one: the first such machine, the OVHcloud node of the Providers Plan's
-// part C, decides where it lives.
-func checkByoReach(name string, site nodeset.Site) error {
-	if site.Reach != "nat" {
-		return fmt.Errorf("byo machine %s stands on site %s, whose reach is %s: kluster builds a byo machine only behind NAT until the Node set holds a public machine's address (Providers Plan, part C)",
-			name, site.Name, site.Reach)
+// byoEndpoint is the public address the mesh dials a byo machine at:
+// --endpoint, else the --bootstrap address when that is public. A machine
+// behind NAT dials out and has none. The zero address means this run gives
+// none, so the one kube-system/mesh-endpoints holds stays.
+func byoEndpoint(site nodeset.Site, endpoint, bootstrap string) (netip.Addr, error) {
+	if site.Reach != "public" {
+		if endpoint != "" {
+			return netip.Addr{}, fmt.Errorf("--endpoint: site %s has reach %s, so its machines dial out and have no endpoint", site.Name, site.Reach)
+		}
+		return netip.Addr{}, nil
 	}
+	if endpoint != "" {
+		addr, err := netip.ParseAddr(endpoint)
+		if err != nil {
+			return netip.Addr{}, fmt.Errorf("--endpoint %q is not an IP address", endpoint)
+		}
+		if err := meshstore.CheckEndpoint(addr); err != nil {
+			return netip.Addr{}, fmt.Errorf("--endpoint: %w", err)
+		}
+		return addr, nil
+	}
+	addr, err := netip.ParseAddr(bootstrap)
+	if err != nil {
+		// No --bootstrap, or one firstLogin refuses with its own message.
+		return netip.Addr{}, nil
+	}
+	if err := meshstore.CheckEndpoint(addr); err != nil {
+		return netip.Addr{}, fmt.Errorf("--bootstrap %s cannot be the endpoint of a machine on public site %s (%w): give --endpoint <its public address>",
+			addr, site.Name, err)
+	}
+	return addr, nil
+}
+
+// checkEndpointKnown refuses a machine on a public site whose endpoint
+// neither this run nor the store gives: its peers would have no address to
+// dial it at.
+func checkEndpointKnown(m nodeset.Machine, endpoint netip.Addr, stored map[string]netip.Addr) error {
+	if m.Site.Reach != "public" || endpoint.IsValid() {
+		return nil
+	}
+	if _, ok := stored[m.Name]; ok {
+		return nil
+	}
+	return fmt.Errorf("%s stands on site %s, whose reach is public, and %s/%s holds no endpoint for it: give --endpoint <its public address>, or --bootstrap at that address",
+		m.Name, m.Site.Name, meshstore.Namespace, meshstore.EndpointsName)
+}
+
+// putEndpoint writes the endpoint this run gives, when the store does not
+// hold it yet. It comes before the mesh join, whose configs need it.
+func putEndpoint(ctx context.Context, store meshstore.EndpointStore, name string, endpoint netip.Addr, out io.Writer) error {
+	if !endpoint.IsValid() {
+		return nil
+	}
+	stored, err := store.All(ctx)
+	if err != nil {
+		return err
+	}
+	if stored[name] == endpoint {
+		return nil
+	}
+	if err := store.Put(ctx, name, endpoint); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "[%s] wrote its endpoint %s to %s/%s\n", name, endpoint, meshstore.Namespace, meshstore.EndpointsName)
 	return nil
 }
 
@@ -85,9 +141,6 @@ func (a *app) declareByo(ctx context.Context, set *nodeset.Set, name, siteName s
 	site, ok := set.Site(siteName)
 	if !ok {
 		return fmt.Errorf("%s has no site %s", set.Path, siteName)
-	}
-	if err := checkByoReach(name, site); err != nil {
-		return err
 	}
 	if err := workerset.CheckCommitted(ctx, set.Path, a.out); err != nil {
 		return err
@@ -124,6 +177,9 @@ func (a *app) declareByo(ctx context.Context, set *nodeset.Set, name, siteName s
 	fmt.Fprintf(a.out, "read back: %s declares %s\n", set.Path, name)
 	fmt.Fprintf(a.out, "commit %s, then run kluster node add %s --bootstrap <its address> --host-key <SHA256:… of /etc/ssh/ssh_host_ed25519_key.pub>, both read on its console\n",
 		set.Path, name)
+	if site.Reach == "public" {
+		fmt.Fprintf(a.out, "site %s is public: --bootstrap at its public address is also the endpoint its peers dial; else add --endpoint <its public address>\n", siteName)
+	}
 	return nil
 }
 
@@ -148,7 +204,8 @@ func (a *app) checkNotHcloudName(name string) error {
 // Control Plane through WireGuard; a rehearsal opens bootstrap SSH on both
 // firewalls, because the mesh changes every Hetzner server too.
 func (a *app) buildByo(ctx context.Context, set *nodeset.Set, m nodeset.Machine) error {
-	if err := checkByoReach(m.Name, m.Site); err != nil {
+	endpoint, err := byoEndpoint(m.Site, nodeAddFlags.endpoint, nodeAddFlags.bootstrap)
+	if err != nil {
 		return err
 	}
 	if err := workerset.CheckCommitted(ctx, set.Path, a.out); err != nil {
@@ -162,25 +219,26 @@ func (a *app) buildByo(ctx context.Context, set *nodeset.Set, m nodeset.Machine)
 		defer closeCP()
 		if cp == nil {
 			fmt.Fprintln(a.out, "Plan Mode: the Control Plane was not reached, so nothing is checked; --apply opens bootstrap SSH and reads it")
-			return a.planByo(ctx, m)
+			return a.planByo(ctx, m, endpoint)
 		}
-		ca, err := a.preflightByo(ctx, set, m, cp)
+		ca, err := a.preflightByo(ctx, set, m, cp, endpoint)
 		if err != nil {
 			return err
 		}
 		if !a.mode.Apply {
-			return a.planByo(ctx, m)
+			return a.planByo(ctx, m, endpoint)
 		}
-		b := &byoBuild{a: a, m: m, cp: cp, ca: ca, bootstrap: nodeAddFlags.bootstrap, hostKey: nodeAddFlags.hostKey}
+		b := &byoBuild{a: a, m: m, cp: cp, ca: ca, bootstrap: nodeAddFlags.bootstrap, hostKey: nodeAddFlags.hostKey, endpoint: endpoint}
 		return b.run(ctx)
 	})
 }
 
 // preflightByo refuses a build that cannot work, before anything changes:
 // a Node of the cluster that has not joined the mesh, a Hetzner firewall
-// that keeps the mesh port closed, or another Node by the machine's name. It
-// returns the sha256 of the cluster's CA.
-func (a *app) preflightByo(ctx context.Context, set *nodeset.Set, m nodeset.Machine, cp *stage.Host) (string, error) {
+// that keeps the mesh port closed, another Node by the machine's name, or a
+// machine on a public site with no endpoint. It returns the sha256 of the
+// cluster's CA.
+func (a *app) preflightByo(ctx context.Context, set *nodeset.Set, m nodeset.Machine, cp *stage.Host, endpoint netip.Addr) (string, error) {
 	k := kube.Kubectl{Exec: cp.Exec}
 	nodes, err := k.Nodes(ctx)
 	if err != nil {
@@ -190,14 +248,18 @@ func (a *app) preflightByo(ctx context.Context, set *nodeset.Set, m nodeset.Mach
 	if err != nil {
 		return "", err
 	}
-	errs := []error{checkMeshMembers(nodes, set.Mesh(), entries, m.Name), checkOwnNode(nodes, m)}
+	stored, err := meshstore.EndpointConfigMap{Client: k}.All(ctx)
+	if err != nil {
+		return "", err
+	}
+	errs := []error{checkMeshMembers(nodes, set.Mesh(), entries, m.Name), checkOwnNode(nodes, m), checkEndpointKnown(m, endpoint, stored)}
 	for _, fw := range sshgate.All {
 		open, err := a.api.MeshOpen(ctx, fw.Name)
 		switch {
 		case err != nil:
 			errs = append(errs, err)
 		case !open:
-			errs = append(errs, fmt.Errorf("%s admits no UDP %d: a machine behind NAT reaches no Hetzner server; set allow_mesh_udp in a committed infra/shared/terraform.tfvars (infra/README.md#the-mesh-port)",
+			errs = append(errs, fmt.Errorf("%s admits no UDP %d: a byo machine reaches no Hetzner server over the mesh; set allow_mesh_udp in a committed infra/shared/terraform.tfvars (infra/README.md#the-mesh-port)",
 				fw.Name, mesh.Port))
 		default:
 			fmt.Fprintf(a.out, "read back: %s admits UDP %d\n", fw.Name, mesh.Port)
@@ -264,8 +326,9 @@ type byoBuild struct {
 	m         nodeset.Machine
 	cp        *stage.Host
 	ca        string
-	bootstrap string // --bootstrap; empty on a run that resumes over the jump
-	hostKey   string // --host-key
+	bootstrap string     // --bootstrap; empty on a run that resumes over the jump
+	hostKey   string     // --host-key
+	endpoint  netip.Addr // from --endpoint or --bootstrap; zero keeps the stored one
 }
 
 func (b *byoBuild) opts() stage.Options { return stage.Options{Apply: true, Out: b.a.out} }
@@ -276,6 +339,10 @@ func (b *byoBuild) opts() stage.Options { return stage.Options{Apply: true, Out:
 // checked again.
 func (b *byoBuild) run(ctx context.Context) error {
 	a, m := b.a, b.m
+	endpoints := meshstore.EndpointConfigMap{Client: kube.Kubectl{Exec: b.cp.Exec}}
+	if err := putEndpoint(ctx, endpoints, m.Name, b.endpoint, a.out); err != nil {
+		return err
+	}
 	pinned, err := a.pins.Has(m.Address.String())
 	if err != nil {
 		return err
@@ -473,7 +540,14 @@ func (b *byoBuild) proveClosed(ctx context.Context) error {
 }
 
 // planByo prints a byo build in Plan Mode.
-func (a *app) planByo(ctx context.Context, m nodeset.Machine) error {
+func (a *app) planByo(ctx context.Context, m nodeset.Machine, endpoint netip.Addr) error {
+	switch {
+	case endpoint.IsValid():
+		fmt.Fprintf(a.out, "Plan Mode: --apply first writes the endpoint %s of %s to %s/%s, unless it holds it\n",
+			endpoint, m.Name, meshstore.Namespace, meshstore.EndpointsName)
+	case m.Site.Reach == "public":
+		fmt.Fprintf(a.out, "Plan Mode: the mesh dials %s at the endpoint %s/%s holds\n", m.Name, meshstore.Namespace, meshstore.EndpointsName)
+	}
 	fmt.Fprintf(a.out, "Plan Mode: --apply logs in to %s at --bootstrap with the --host-key fingerprint, or through %s once its key is pinned at %s, and runs:\n",
 		m.Name, a.cfg.ControlPlane.Name, m.Address)
 	c := a.cfg

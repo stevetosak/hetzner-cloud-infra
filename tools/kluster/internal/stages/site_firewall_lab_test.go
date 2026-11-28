@@ -57,6 +57,21 @@ while True:
 	client = `import socket, sys
 socket.create_connection((sys.argv[1], int(sys.argv[2])), timeout=2).close()
 `
+	// The UDP listener answers every datagram; the client exits 0 only when
+	// the answer comes within two seconds.
+	udpListener = `import socket, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.bind(("0.0.0.0", int(sys.argv[1])))
+while True:
+    data, peer = s.recvfrom(64)
+    s.sendto(data, peer)
+`
+	udpClient = `import socket, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.settimeout(2)
+s.sendto(b"lab", (sys.argv[1], int(sys.argv[2])))
+s.recvfrom(64)
+`
 )
 
 type firewallLab struct{ t *testing.T }
@@ -84,15 +99,38 @@ func (l firewallLab) link(a, aName, aAddr, b, bName, bAddr string) {
 	l.must(b, "ip", "link", "set", bName, "up")
 }
 
+// namespaces makes each network namespace with its loopback up.
+func (l firewallLab) namespaces(names ...string) {
+	l.t.Helper()
+	for _, ns := range names {
+		if out, err := exec.Command("ip", "netns", "add", ns).CombinedOutput(); err != nil {
+			l.t.Fatalf("ip netns add %s: %v\n%s", ns, err, out)
+		}
+		l.must(ns, "ip", "link", "set", "lo", "up")
+	}
+}
+
 func (l firewallLab) listen(ns string, port int) {
 	l.t.Helper()
-	cmd := exec.Command("ip", "netns", "exec", ns, "python3", "-I", "-c", listener, fmt.Sprint(port))
+	l.serve(ns, listener, "-ltnH", port)
+}
+
+func (l firewallLab) listenUDP(ns string, port int) {
+	l.t.Helper()
+	l.serve(ns, udpListener, "-lunH", port)
+}
+
+// serve starts a listener script and waits until ss, with the given flags,
+// shows its port.
+func (l firewallLab) serve(ns, script, ssFlags string, port int) {
+	l.t.Helper()
+	cmd := exec.Command("ip", "netns", "exec", ns, "python3", "-I", "-c", script, fmt.Sprint(port))
 	if err := cmd.Start(); err != nil {
 		l.t.Fatal(err)
 	}
 	l.t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
 	for i := 0; i < 50; i++ {
-		if out, _ := l.run(ns, "ss", "-ltnH", fmt.Sprintf("sport = :%d", port)); out != "" {
+		if out, _ := l.run(ns, "ss", ssFlags, fmt.Sprintf("sport = :%d", port)); out != "" {
 			return
 		}
 		_, _ = l.run(ns, "sleep", "0.1")
@@ -100,8 +138,25 @@ func (l firewallLab) listen(ns string, port int) {
 	l.t.Fatalf("%s: nothing listens on %d", ns, port)
 }
 
+// load writes the firewall's file and loads it with nft in ns, twice: a
+// reload must replace the table, not fail on it.
+func (l firewallLab) load(ns string, f stages.SiteFirewall) {
+	l.t.Helper()
+	file := filepath.Join(l.t.TempDir(), "site-firewall.nft")
+	if err := os.WriteFile(file, []byte(f.File()), 0o600); err != nil {
+		l.t.Fatal(err)
+	}
+	l.must(ns, "nft", "-f", file)
+	l.must(ns, "nft", "-f", file)
+}
+
 func (l firewallLab) connects(ns, addr string, port int) bool {
 	_, err := l.run(ns, "python3", "-I", "-c", client, addr, fmt.Sprint(port))
+	return err == nil
+}
+
+func (l firewallLab) answersUDP(ns, addr string, port int) bool {
+	_, err := l.run(ns, "python3", "-I", "-c", udpClient, addr, fmt.Sprint(port))
 	return err == nil
 }
 
@@ -114,12 +169,7 @@ func (l firewallLab) pings(ns, addr string) bool {
 // the Control Plane and one pod, then loads the rules.
 func TestSiteFirewallLab(t *testing.T) {
 	l := firewallLab{t: t}
-	for _, ns := range []string{"byo", "lan", "cp", "pod"} {
-		if out, err := exec.Command("ip", "netns", "add", ns).CombinedOutput(); err != nil {
-			t.Fatalf("ip netns add %s: %v\n%s", ns, err, out)
-		}
-		l.must(ns, "ip", "link", "set", "lo", "up")
-	}
+	l.namespaces("byo", "lan", "cp", "pod")
 	// The LAN's router also stands for the internet at 198.51.100.1.
 	l.link("byo", "eth0", "192.168.1.10/24", "lan", "eth0", "192.168.1.1/24")
 	l.must("lan", "ip", "address", "add", "198.51.100.1/32", "dev", "lo")
@@ -140,13 +190,7 @@ func TestSiteFirewallLab(t *testing.T) {
 	}
 
 	f := stages.SiteFirewall{}
-	file := filepath.Join(t.TempDir(), "site-firewall.nft")
-	if err := os.WriteFile(file, []byte(f.File()), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	// Twice: a reload must replace the table, not fail on it.
-	l.must("byo", "nft", "-f", file)
-	l.must("byo", "nft", "-f", file)
+	l.load("byo", f)
 
 	for _, c := range []struct {
 		what string
@@ -181,5 +225,51 @@ func TestSiteFirewallLab(t *testing.T) {
 	}
 	if comment == "" || !strings.Contains(out, comment) {
 		t.Errorf("the loaded table does not carry the file's %q:\n%s", comment, out)
+	}
+}
+
+// TestSiteFirewallLabPublic builds a machine with a public address, as a VPS
+// has it, and a mesh link. From the internet only the mesh's handshakes and
+// pings may reach it: SSH, the kubelet and Flannel's VXLAN port listen on
+// every address, and a public machine has no provider firewall in front.
+func TestSiteFirewallLabPublic(t *testing.T) {
+	l := firewallLab{t: t}
+	l.namespaces("vps", "net", "peer")
+	// The provider's router stands for the whole internet.
+	l.link("vps", "eth0", "203.0.113.10/24", "net", "eth0", "203.0.113.1/24")
+	l.must("vps", "ip", "route", "add", "default", "via", "203.0.113.1")
+	l.link("vps", "wg-mesh", "10.101.2.1/16", "peer", "eth0", "10.101.0.1/16")
+	l.listen("vps", 22)
+	l.listen("vps", 10250)
+	l.listenUDP("vps", 51821)
+	l.listenUDP("vps", 8472)
+
+	if !l.connects("net", "203.0.113.10", 22) || !l.answersUDP("net", "203.0.113.10", 8472) {
+		t.Fatal("the lab does not pass traffic before the rules are loaded")
+	}
+	// The rules of a NAT site keep the mesh port closed too: Public opens it.
+	l.load("vps", stages.SiteFirewall{})
+	if l.answersUDP("net", "203.0.113.10", 51821) {
+		t.Error("the rules of a NAT site take the mesh's handshakes")
+	}
+	l.load("vps", stages.SiteFirewall{Public: true})
+
+	for _, c := range []struct {
+		what string
+		got  bool
+		want bool
+	}{
+		{"the mesh port from the internet", l.answersUDP("net", "203.0.113.10", 51821), true},
+		{"a ping from the internet", l.pings("net", "203.0.113.10"), true},
+		{"SSH from the internet", l.connects("net", "203.0.113.10", 22), false},
+		{"the kubelet from the internet", l.connects("net", "203.0.113.10", 10250), false},
+		{"VXLAN from the internet", l.answersUDP("net", "203.0.113.10", 8472), false},
+		{"SSH over the mesh", l.connects("peer", "10.101.2.1", 22), true},
+		{"VXLAN over the mesh", l.answersUDP("peer", "10.101.2.1", 8472), true},
+		{"a connection out to the internet", l.pings("vps", "203.0.113.1"), true},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s: passed %v, want %v", c.what, c.got, c.want)
+		}
 	}
 }

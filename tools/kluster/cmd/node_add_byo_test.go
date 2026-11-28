@@ -1,8 +1,12 @@
 package cmd
 
 import (
+	"bytes"
+	"context"
+	"net/netip"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -49,6 +53,8 @@ func TestAddFlagsBelongToOneProvisioner(t *testing.T) {
 		{addFlags{site: "ts1", bootstrap: "192.168.1.5", hostKey: "SHA256:x"}, "byo", ""},
 		{addFlags{serverType: "cpx22"}, "byo", "--server-type: not a flag of provisioner byo"},
 		{addFlags{site: "ts1", hostKey: "SHA256:x"}, "hcloud", "--host-key, --site: not a flag of provisioner hcloud"},
+		{addFlags{bootstrap: "203.0.113.7", endpoint: "203.0.113.7"}, "byo", ""},
+		{addFlags{endpoint: "203.0.113.7"}, "hcloud", "--endpoint: not a flag of provisioner hcloud"},
 	} {
 		err := c.f.check(c.kind)
 		if (c.err == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), c.err) {
@@ -57,12 +63,79 @@ func TestAddFlagsBelongToOneProvisioner(t *testing.T) {
 	}
 }
 
-func TestCheckByoReach(t *testing.T) {
-	if err := checkByoReach("tswk1", nodeset.Site{Name: "ts1", Reach: "nat"}); err != nil {
-		t.Errorf("a NAT site: %v", err)
+func TestByoEndpoint(t *testing.T) {
+	nat := nodeset.Site{Name: "ts1", Reach: "nat"}
+	public := nodeset.Site{Name: "de1", Reach: "public"}
+	for name, c := range map[string]struct {
+		site                nodeset.Site
+		endpoint, bootstrap string
+		want, err           string
+	}{
+		"NAT, none":                  {site: nat, bootstrap: "192.168.1.251"},
+		"NAT refuses --endpoint":     {site: nat, endpoint: "203.0.113.7", err: "site ts1 has reach nat, so its machines dial out"},
+		"public from --endpoint":     {site: public, endpoint: "203.0.113.7", bootstrap: "203.0.113.9", want: "203.0.113.7"},
+		"public from --bootstrap":    {site: public, bootstrap: "203.0.113.9", want: "203.0.113.9"},
+		"public, a resumed run":      {site: public},
+		"public, a LAN bootstrap":    {site: public, bootstrap: "192.168.1.20", err: "--bootstrap 192.168.1.20 cannot be the endpoint of a machine on public site de1"},
+		"public, a private endpoint": {site: public, endpoint: "10.0.0.7", err: "--endpoint: 10.0.0.7 is not a public address"},
+		"public, no address":         {site: public, endpoint: "vps.example", err: `--endpoint "vps.example" is not an IP address`},
+		"public, a bad bootstrap":    {site: public, bootstrap: "nonsense"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := byoEndpoint(c.site, c.endpoint, c.bootstrap)
+			if c.err != "" {
+				if err == nil || !strings.Contains(err.Error(), c.err) {
+					t.Fatalf("got %v, %v; want %q", got, err, c.err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.want == "" && got.IsValid() || c.want != "" && got != netip.MustParseAddr(c.want) {
+				t.Errorf("got %v, want %q", got, c.want)
+			}
+		})
 	}
-	if err := checkByoReach("vps1", nodeset.Site{Name: "ovh1", Reach: "public"}); err == nil || !strings.Contains(err.Error(), "whose reach is public") {
-		t.Errorf("a public site: %v", err)
+}
+
+func TestCheckEndpointKnown(t *testing.T) {
+	m := nodeset.Machine{Name: "de1-wk1", Site: nodeset.Site{Name: "de1", Reach: "public"}}
+	given := netip.MustParseAddr("203.0.113.7")
+	if err := checkEndpointKnown(m, given, nil); err != nil {
+		t.Errorf("given by the run: %v", err)
+	}
+	if err := checkEndpointKnown(m, netip.Addr{}, map[string]netip.Addr{"de1-wk1": given}); err != nil {
+		t.Errorf("held by the store: %v", err)
+	}
+	if err := checkEndpointKnown(m, netip.Addr{}, nil); err == nil || !strings.Contains(err.Error(), "kube-system/mesh-endpoints holds no endpoint for it") {
+		t.Errorf("neither: %v", err)
+	}
+	nat := nodeset.Machine{Name: "ts1-wk1", Site: nodeset.Site{Name: "ts1", Reach: "nat"}}
+	if err := checkEndpointKnown(nat, netip.Addr{}, nil); err != nil {
+		t.Errorf("a machine behind NAT needs none: %v", err)
+	}
+}
+
+func TestPutEndpoint(t *testing.T) {
+	ctx := context.Background()
+	addr := netip.MustParseAddr("203.0.113.7")
+	store := &fakeEndpointStore{endpoints: map[string]netip.Addr{}}
+	var out bytes.Buffer
+	if err := putEndpoint(ctx, store, "de1-wk1", netip.Addr{}, &out); err != nil || len(store.puts) != 0 {
+		t.Fatalf("no endpoint given: %v, puts %v", err, store.puts)
+	}
+	if err := putEndpoint(ctx, store, "de1-wk1", addr, &out); err != nil {
+		t.Fatal(err)
+	}
+	if err := putEndpoint(ctx, store, "de1-wk1", addr, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(store.puts, []string{"de1-wk1"}) || store.endpoints["de1-wk1"] != addr {
+		t.Errorf("puts %v, endpoints %v: an unchanged endpoint is written once", store.puts, store.endpoints)
+	}
+	if !strings.Contains(out.String(), "[de1-wk1] wrote its endpoint 203.0.113.7 to kube-system/mesh-endpoints") {
+		t.Errorf("output:\n%s", out.String())
 	}
 }
 

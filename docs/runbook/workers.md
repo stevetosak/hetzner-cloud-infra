@@ -386,8 +386,10 @@ and `byo` for a machine the operator installed, on any other site. The relay is
 a machine on a public site. A site whose provider is not `hcloud` holds one
 machine, because kluster does not build the LAN routes between two machines of
 such a site yet. kluster reaches a Hetzner server as `node add` does, and a byo
-machine through the Control Plane (see the next section); a byo machine on a
-public site is refused, because no record holds its public address yet.
+machine through the Control Plane (see the next section). Peers dial a
+Hetzner server at the address the Hetzner API gives, and a byo machine on a
+public site at its endpoint in `kube-system/mesh-endpoints`, which `node add`
+writes (see the next section).
 
 `kluster node mesh [<name>]` joins every machine of the section, or the named
 one. `node add`, `node replace`, `cp init` and `up` run the same steps for a
@@ -412,13 +414,18 @@ fails its config does not stop the rest, and the run fails at the end.
 
 kluster compares the store with the Node set before it changes anything. After a
 machine leaves the `machines` section by hand, the run is refused until its data
-key is removed from `kube-system/mesh-peers`. `node remove` of a byo machine
-removes both ([Take a bring-your-own machine out](#take-a-bring-your-own-machine-out));
-`node remove` of a Hetzner Worker does not touch the store.
+key is removed from `kube-system/mesh-peers`. The endpoints are checked the
+same way: an entry of `kube-system/mesh-endpoints` for a machine the Node set
+does not declare, for a Hetzner server or for a machine behind NAT, or one that
+is not a public IPv4 address, refuses the run. `node remove` of a byo machine
+removes its entry from the Node set and from both stores
+([Take a bring-your-own machine out](#take-a-bring-your-own-machine-out));
+`node remove` of a Hetzner Worker does not touch the stores.
 
 The store keeps no history. Its public record is the mesh catalog: `peers.json`
 on the branch `mesh-catalog`, with each machine's name, site, mesh address and
-public key, and never an endpoint. A CronJob in the namespace `nodes` compares
+public key, and never an endpoint, which lives in `kube-system/mesh-endpoints`
+and is never sent. A CronJob in the namespace `nodes` compares
 the store with the catalog every hour and sends the store to a workflow when the
 two differ, so a hand edit is recorded too, but a change put back within the
 hour leaves no trace. The [nodes README](../../core/nodes/README.md) shows the
@@ -439,7 +446,10 @@ The first byo join was the Providers Plan's rehearsal of 2026-11-26: the VM
 finish line, was removed by the dead-node remover after a power-off, came back
 with `node add`, and left with `node remove`
 ([Log](../logs/2026-11-27-a-self-hosted-node-joined-the-rehearsal-from-behind-nat-and-passed-the-three-checks.md)).
-No byo machine has joined live yet.
+It joined live on 2026-11-28 and passed the same checks there
+([Log](../logs/2026-11-28-a-self-hosted-node-joined-live-from-behind-nat-and-passed-the-three-checks.md)).
+A machine on a public site, such as a VPS, joins the same way with one more
+value, its endpoint (below); none has joined yet.
 
 A byo machine is built only when three things hold, and `node add` refuses
 until each does:
@@ -449,8 +459,10 @@ until each does:
   other Nodes only over `wg-mesh`;
 - both Hetzner firewalls admit UDP 51821 (`allow_mesh_udp`, read over the
   Hetzner API);
-- the machine's site in the Node set has a `meshSubnet`, and its reach is
-  `nat`.
+- the machine's site in the Node set has a `meshSubnet`, and a machine on a
+  site whose reach is `public` has an endpoint: `--endpoint`, the
+  `--bootstrap` address when that is public, or the one
+  `kube-system/mesh-endpoints` already holds.
 
 The machine is installed with Ubuntu Server 24.04 on amd64, the release of the
 Hetzner image, with its hostname set to the Node name, a user `tosak` that logs
@@ -478,6 +490,16 @@ kluster node add ts1-wk1                                          # Plan Mode
 kluster node add ts1-wk1 --bootstrap 192.168.1.20 \
   --host-key SHA256:… --apply                                     # run 2
 ```
+
+On a site whose reach is `public`, the other machines dial this one at its
+endpoint, a public IPv4 address: `--endpoint`, or the `--bootstrap` address
+when that is public, as on a VPS whose only address is its public one. Run 2
+writes it to `kube-system/mesh-endpoints` before the mesh join, whose configs
+need it, and a later run with `--endpoint` moves it. It stays out of Git and
+out of the mesh catalog, because an endpoint shows where a site is
+([ADR 0016, Amendment 2026-11-28](../adr/0016-every-provider-is-a-set-of-capabilities-and-workers-of-any-provider-join-as-equals.md#amendments)).
+A machine behind NAT dials out and has no endpoint; `--endpoint` is refused
+there.
 
 Run 2 runs from a laptop on the machine's LAN, or from one with
 [the site's Tailscale route](./build-a-node-vm-on-a-self-hosted-site.md#reach-the-site-from-outside)
@@ -543,6 +565,15 @@ LAN, a `wg-mesh` link and one pod, and passes when SSH from the LAN and a pod's
 packets to the LAN are dropped, while SSH over the mesh and from a pod, a pod's
 packets to the internet and the Control Plane, and the replies of a connection
 the machine opens all pass.
+
+On a site whose reach is `public`, the same table also accepts UDP 51821, the
+mesh's handshakes, and nothing else new from outside. Such a machine has no
+provider firewall in front of it, and SSH, the kubelet's port 10250 and
+Flannel's VXLAN port 8472 listen on every address. `TestSiteFirewallLabPublic`
+builds a machine with a public address and a mesh link and passes when, from
+the internet, only UDP 51821 and ping reach it, while SSH, the kubelet's port
+and VXLAN are dropped there and pass over the mesh; the rules of a NAT site
+keep UDP 51821 closed as well. No machine on a public site has run it yet.
 
 A Node the dead-node remover deleted comes back with the same command and no
 flags: the kubelet of a running machine never registers again, so
@@ -611,7 +642,8 @@ The session to the machine runs over `wg-mesh`, so the interface goes last,
 from the timer; the **byo-leave** Probe passes while the timer is pending.
 kluster then dials the machine's SSH port at its mesh address through the
 Control Plane, which still holds its peer, until the dial fails, for one minute
-at most. Then the machine's data key leaves `kube-system/mesh-peers`, its entry
+at most. Then the machine's data key leaves `kube-system/mesh-peers` and
+`kube-system/mesh-endpoints`, its entry
 leaves the Node set (read back), its pin at the mesh address is dropped, and
 every other machine's `wg-mesh` is brought to its config as `node mesh` does.
 If that last step fails, the machine is already out of the cluster and its

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"time"
 
 	"github.com/stevetosak/hetzner-cloud-infra/tools/kluster/internal/filediff"
@@ -90,6 +91,7 @@ type byoRemoval struct {
 	machine   func(ctx context.Context) (*stage.Host, func(), error)
 	waitGone  func(ctx context.Context) error
 	store     meshstore.Store
+	endpoints meshstore.EndpointStore
 	writeSet  func(updated []byte) (*nodeset.Set, error)
 	dropPin   func(addr string) error
 	converge  func(ctx context.Context, set *nodeset.Set) error
@@ -113,6 +115,7 @@ func (a *app) newByoRemoval(set *nodeset.Set, m nodeset.Machine, updated []byte,
 	r.machine = func(ctx context.Context) (*stage.Host, func(), error) { return a.dialJump(ctx, cp, m) }
 	r.waitGone = func(ctx context.Context) error { return waitMeshGone(ctx, cp, m, a.out) }
 	r.store = meshstore.ConfigMap{Client: k}
+	r.endpoints = meshstore.EndpointConfigMap{Client: k}
 	r.converge = func(ctx context.Context, back *nodeset.Set) error {
 		run, closeSessions, err := a.newMeshRun(ctx, back, cp)
 		if err != nil {
@@ -190,22 +193,29 @@ func notReadyNode(nodes []kube.Node, name string) error {
 }
 
 // forget takes the machine out of the mesh's records and peers, in an order
-// that a stopped run finishes with --unreachable: its key out of the store,
-// its entry out of the Node set, its pin, then every other machine's
-// wg-mesh.
+// that a stopped run finishes with --unreachable: its key and its endpoint
+// out of the stores, its entry out of the Node set, its pin, then every other
+// machine's wg-mesh.
 func (r *byoRemoval) forget(ctx context.Context) error {
 	name, addr := r.m.Name, r.m.Address.String()
 	fmt.Fprint(r.out, filediff.Unified(r.set.Path, string(r.set.Bytes()), string(r.updated)))
 	if !r.apply {
-		fmt.Fprintf(r.out, "Plan Mode: --apply then removes the data key of %s from %s/%s, writes the entry above out of %s, "+
+		fmt.Fprintf(r.out, "Plan Mode: --apply then removes the data key of %s from %s/%s and %s/%s, writes the entry above out of %s, "+
 			"drops the pin at %s and brings every other machine's %s to its config\n",
-			name, meshstore.Namespace, meshstore.Name, r.set.Path, addr, mesh.Interface)
+			name, meshstore.Namespace, meshstore.Name, meshstore.Namespace, meshstore.EndpointsName, r.set.Path, addr, mesh.Interface)
 		return nil
 	}
 	if err := r.store.Remove(ctx, name); err != nil {
 		return fmt.Errorf("removing the data key of %s from %s/%s: %w", name, meshstore.Namespace, meshstore.Name, err)
 	}
 	fmt.Fprintf(r.out, "removed the data key of %s from %s/%s\n", name, meshstore.Namespace, meshstore.Name)
+	// A stale endpoint would make every later mesh run refuse the store.
+	if err := r.endpoints.Remove(ctx, name); err != nil {
+		return fmt.Errorf("removing the endpoint of %s from %s/%s: %w", name, meshstore.Namespace, meshstore.EndpointsName, err)
+	}
+	if r.m.Site.Reach == "public" {
+		fmt.Fprintf(r.out, "removed the endpoint of %s from %s/%s\n", name, meshstore.Namespace, meshstore.EndpointsName)
+	}
 	back, err := r.writeSet(r.updated)
 	if err != nil {
 		return err
@@ -308,9 +318,6 @@ func byoReplace(ctx context.Context, a *app, name string) error {
 		return err
 	}
 	m, _ := set.Mesh().Machine(name)
-	if err := checkByoReach(m.Name, m.Site); err != nil {
-		return err
-	}
 	if err := workerset.CheckCommitted(ctx, set.Path, a.out); err != nil {
 		return err
 	}
@@ -328,7 +335,7 @@ func byoReplace(ctx context.Context, a *app, name string) error {
 			if err := stage.PlanNew(ctx, []stage.Stage{stages.ByoReset{}}, name, a.out); err != nil {
 				return err
 			}
-			return a.planByo(ctx, m)
+			return a.planByo(ctx, m, netip.Addr{})
 		}
 		return a.newByoRebuild(set, m, cp).run(ctx)
 	})
@@ -355,11 +362,11 @@ func (a *app) newByoRebuild(set *nodeset.Set, m nodeset.Machine, cp *stage.Host)
 		apply:     a.mode.Apply,
 		m:         m,
 		cp:        cp,
-		preflight: func(ctx context.Context) (string, error) { return a.preflightByo(ctx, set, m, cp) },
+		preflight: func(ctx context.Context) (string, error) { return a.preflightByo(ctx, set, m, cp, netip.Addr{}) },
 		retirable: func(ctx context.Context) error { return a.checkRetirable(ctx, cp, m.Name) },
 		machine:   func(ctx context.Context) (*stage.Host, func(), error) { return a.dialJump(ctx, cp, m) },
 		runStages: func(ctx context.Context, s []stage.Stage, h *stage.Host) error { return stage.Run(ctx, s, h, opts) },
-		planBuild: func(ctx context.Context) error { return a.planByo(ctx, m) },
+		planBuild: func(ctx context.Context) error { return a.planByo(ctx, m, netip.Addr{}) },
 		build: func(ctx context.Context, ca string) error {
 			return (&byoBuild{a: a, m: m, cp: cp, ca: ca}).run(ctx)
 		},

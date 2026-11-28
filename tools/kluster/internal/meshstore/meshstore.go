@@ -1,7 +1,9 @@
 // Package meshstore keeps the public key of every mesh machine in one central
 // place (ADR 0016, Amendments). kluster reads a new key from its machine,
 // writes it here and pushes each machine's config over SSH; no agent runs on a
-// node. Argo CD does not manage the store.
+// node. Argo CD does not manage the store. The public address of a byo
+// machine on a public site lives beside it, in a ConfigMap of its own
+// (endpoints.go), because the mesh catalog publishes this one.
 package meshstore
 
 import (
@@ -80,33 +82,45 @@ func (s ConfigMap) Put(ctx context.Context, e Entry) error {
 	if err := checkKey(e); err != nil {
 		return err
 	}
-	_, found, err := s.Client.ConfigMap(ctx, Namespace, Name)
-	if err != nil {
-		return err
-	}
-	if !found {
-		if err := s.Client.CreateConfigMap(ctx, Namespace, Name); err != nil {
-			return err
-		}
-	}
 	v, err := json.Marshal(e)
 	if err != nil {
 		return err
 	}
-	return s.Client.PatchConfigMapData(ctx, Namespace, Name, e.Name, string(v))
+	return putKey(ctx, s.Client, Name, e.Name, string(v))
 }
 
 // Remove removes only this machine's data key. A store that does not exist
 // holds no entry, so there is nothing to remove.
 func (s ConfigMap) Remove(ctx context.Context, name string) error {
-	data, found, err := s.Client.ConfigMap(ctx, Namespace, Name)
+	return removeKey(ctx, s.Client, Name, name)
+}
+
+// putKey writes one data key of the ConfigMap name in Namespace, which it
+// makes on the first write, and leaves the other keys as they are.
+func putKey(ctx context.Context, c ConfigMapClient, name, key, value string) error {
+	_, found, err := c.ConfigMap(ctx, Namespace, name)
 	if err != nil {
 		return err
 	}
-	if _, held := data[name]; !found || !held {
+	if !found {
+		if err := c.CreateConfigMap(ctx, Namespace, name); err != nil {
+			return err
+		}
+	}
+	return c.PatchConfigMapData(ctx, Namespace, name, key, value)
+}
+
+// removeKey removes one data key of the ConfigMap name in Namespace. A
+// ConfigMap or a key that is not there is no error.
+func removeKey(ctx context.Context, c ConfigMapClient, name, key string) error {
+	data, found, err := c.ConfigMap(ctx, Namespace, name)
+	if err != nil {
+		return err
+	}
+	if _, held := data[key]; !found || !held {
 		return nil
 	}
-	return s.Client.RemoveConfigMapKey(ctx, Namespace, Name, name)
+	return c.RemoveConfigMapKey(ctx, Namespace, name, key)
 }
 
 // Check refuses a store that does not agree with the Node set: anyone who can

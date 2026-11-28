@@ -25,27 +25,32 @@ type fakeCluster struct {
 	creates int
 	patches []string
 	removes []string
+	names   []string // the ConfigMap each call named
 	err     error
 }
 
-func (f *fakeCluster) ConfigMap(context.Context, string, string) (map[string]string, bool, error) {
+func (f *fakeCluster) ConfigMap(_ context.Context, _, name string) (map[string]string, bool, error) {
+	f.names = append(f.names, name)
 	return f.data, f.exists, f.err
 }
 
-func (f *fakeCluster) CreateConfigMap(context.Context, string, string) error {
+func (f *fakeCluster) CreateConfigMap(_ context.Context, _, name string) error {
+	f.names = append(f.names, name)
 	f.creates++
 	f.exists = true
 	f.data = map[string]string{}
 	return nil
 }
 
-func (f *fakeCluster) PatchConfigMapData(_ context.Context, _, _, key, value string) error {
+func (f *fakeCluster) PatchConfigMapData(_ context.Context, _, name, key, value string) error {
+	f.names = append(f.names, name)
 	f.patches = append(f.patches, key)
 	f.data[key] = value
 	return nil
 }
 
-func (f *fakeCluster) RemoveConfigMapKey(_ context.Context, _, _, key string) error {
+func (f *fakeCluster) RemoveConfigMapKey(_ context.Context, _, name, key string) error {
+	f.names = append(f.names, name)
 	f.removes = append(f.removes, key)
 	delete(f.data, key)
 	return nil

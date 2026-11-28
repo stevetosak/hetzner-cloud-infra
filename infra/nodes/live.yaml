@@ -13,7 +13,10 @@
 #   reliability   high | best-effort. A best-effort Node can go away at any
 #                 time; it registers with the taint
 #                 tosak.net/reliability=best-effort:NoSchedule.
-#   reach         public (a public address) | nat (only outbound).
+#   reach         public (a public address) | nat (only outbound). The mesh
+#                 dials a byo machine on a public site at its endpoint in
+#                 kube-system/mesh-endpoints, which node add writes
+#                 (--endpoint, or a public --bootstrap); never in this file.
 #   blockVolumes  the kind of block volume the site attaches; empty: none.
 #   loadBalancer  the kind of load balancer that reaches the site; empty:
 #                 none.

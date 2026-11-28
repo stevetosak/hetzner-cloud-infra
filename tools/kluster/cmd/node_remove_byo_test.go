@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
@@ -61,6 +62,19 @@ func (s logStore) Remove(ctx context.Context, name string) error {
 	return s.fakeMeshStore.Remove(ctx, name)
 }
 
+// logEndpoints is an endpoint store that writes into the log.
+type logEndpoints struct {
+	*fakeEndpointStore
+	log *removalLog
+}
+
+func (s logEndpoints) Remove(ctx context.Context, name string) error {
+	if err := s.log.step("endpoints:remove " + name); err != nil {
+		return err
+	}
+	return s.fakeEndpointStore.Remove(ctx, name)
+}
+
 func newTestRemoval(t *testing.T, l *removalLog, apply, unreachable bool) (*byoRemoval, *bytes.Buffer) {
 	t.Helper()
 	set := parseMeshSet(t, byoNodeSet)
@@ -79,6 +93,7 @@ func newTestRemoval(t *testing.T, l *removalLog, apply, unreachable bool) (*byoR
 		machine:   l.machine,
 		waitGone:  func(context.Context) error { return l.step("wait-gone") },
 		store:     logStore{&fakeMeshStore{entries: map[string]meshstore.Entry{}}, l},
+		endpoints: logEndpoints{&fakeEndpointStore{endpoints: map[string]netip.Addr{}}, l},
 		writeSet: func(b []byte) (*nodeset.Set, error) {
 			if err := l.step("node-set:write"); err != nil {
 				return nil, err
@@ -95,7 +110,7 @@ func newTestRemoval(t *testing.T, l *removalLog, apply, unreachable bool) (*byoR
 	}, out
 }
 
-var forgetSteps = []string{"store:remove tswk1", "node-set:write", "pin:drop 10.101.1.1", "mesh:converge"}
+var forgetSteps = []string{"store:remove tswk1", "endpoints:remove tswk1", "node-set:write", "pin:drop 10.101.1.1", "mesh:converge"}
 
 // The Node goes before the machine is reset, the machine leaves before its
 // records go, and the mesh converges last, without it.
