@@ -199,7 +199,10 @@ then brought back by `kluster node add`.
       `block-volumes=hcloud`; `authos-api`, `doma` and Stalwart prefer the
       site of the PostgreSQL primary through the kustomize Component
       `core/placement/data-zone`; Grafana and cert-manager carry only the
-      toleration. Live since 2026-11-23: each rule was read on the running
+      toleration (since 2026-11-28 they, Argo CD, the VPA and Reloader also
+      prefer a best-effort node, through `core/placement/best-effort`:
+      [ADR 0016, Amendment 2026-11-28](../adr/0016-every-provider-is-a-set-of-capabilities-and-workers-of-any-provider-join-as-equals.md#amendments)).
+      Live since 2026-11-23: each rule was read on the running
       pods after Argo CD synced the merge. The Cluster's restart, which also
       took the postgres container to 256 Mi, left the primary without writes
       for about 3 minutes; then it took a write, streamed to the replica and

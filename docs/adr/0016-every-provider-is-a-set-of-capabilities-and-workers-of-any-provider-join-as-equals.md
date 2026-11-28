@@ -88,8 +88,11 @@ nodes register with the taint `tosak.net/reliability=best-effort:NoSchedule`
 and take only workloads that tolerate it. A kubelet cannot change its own taints after registration,
 but NodeRestriction checks taints only on update, so `--register-with-taints`
 sets it at registration; kluster checks it after the join and adds it as admin
-when it is missing. Grafana and cert-manager tolerate it first, because neither
-holds state. Argo CD stays on nodes of high reliability.
+when it is missing. The cluster's own services that hold no state, Argo CD,
+cert-manager, Grafana, the Vertical Pod Autoscaler and Reloader, tolerate it
+and prefer a best-effort node, so the nodes of high reliability keep their
+memory for applications. Monitoring stays on nodes of high reliability, so it
+still reports when a best-effort node fails.
 
 A workload that needs a capability carries a required node affinity on its
 label: PostgreSQL on block volumes, Envoy and Stalwart on the Hetzner load
@@ -434,7 +437,8 @@ today, and the Base layer chart can emit the same term for any component that
 uses the platform's PostgreSQL. Like every preference, it acts only when a pod
 is scheduled: after a failover, a running pod stays where it is.
 
-Grafana and cert-manager carry only the toleration, with no preference for
+Grafana and cert-manager carry only the toleration (changed on 2026-11-28,
+below), with no preference for
 either reliability. The scheduler's own scoring places them, so a Node of high
 reliability and a best-effort one stay equal choices, and an empty self-hosted
 machine will most likely take them at their next restart.
@@ -584,3 +588,45 @@ corrected to match; the Logs keep `byo`, the word of their time. A separate
 `ovh` provisioner was weighed and left for when kluster orders OVHcloud
 machines through its API, as the Elastic nodes Plan may need: until then it
 would do exactly what `manual` does.
+
+**2026-11-28 — the cluster's stateless services prefer a best-effort node.**
+The Amendment of 2026-11-23 gave Grafana and cert-manager the toleration of the
+best-effort taint and no preference, and the text above kept Argo CD on nodes
+of high reliability. Both change, because the Providers work is about memory:
+no Hetzner server type the cluster uses could be bought on 2026-11-16, no
+OVHcloud VPS on 2026-11-28, and on 2026-11-28 at 18:12 UTC the three Hetzner
+Workers' pods requested 6129 MiB of 9240 MiB allocatable, while `ts1-wk1`'s
+requested 64 MiB of 11218 MiB (`kubectl`). The services that hold no state and
+that the cluster can lose for a while now tolerate the taint and prefer a
+best-effort node: Argo CD, cert-manager, Grafana, the Vertical Pod Autoscaler
+and Reloader, whose pods requested 1897 MiB on the Hetzner Workers at that
+time. With the toleration alone, the scheduler's own scoring placed them, so a
+restart could take them back to a Hetzner Worker and the memory they left was
+never certain.
+
+The preference is a preferred node affinity on the admin label
+`reliability=best-effort`, so it names no node and no site. A required
+affinity was weighed: it would keep the memory free while the self-hosted
+machine is down, but a home power or link fault would then stop GitOps until
+the machine returns. The preference has the opposite cost. When the best-effort
+node fails and client applications have taken the memory these services left,
+their pods may wait as Pending until it returns, and GitOps and Grafana stop
+with them; a pod that moved to a Hetzner Worker during an outage stays there
+until its next restart. Prometheus, Alertmanager, the blackbox prober,
+kube-state-metrics and the Prometheus operator stay on nodes of high
+reliability, so monitoring reports the failure. Two webhooks move with their
+services, read on live the same day: the VPA's admission webhook fails open
+after 5 seconds, so a pod creation waits at most that long while the node is
+unreachable, and cert-manager's fails closed, so no certificate can be created
+or changed until its pod runs elsewhere, which renewal 30 days before expiry
+absorbs.
+
+The rule lives once, as the kustomize Component `core/placement/best-effort`
+next to `data-zone`. It holds the toleration and the preference and names the
+moved workloads by namespace and name, and each service's core directory takes
+it with `components:`; the Helm hook Jobs of these charts are left out, because
+each runs for seconds. The toleration left the Grafana and cert-manager chart
+values, so no copy can drift. A copy of the block in each chart's values was
+the alternative: it shows the placement where the chart is configured, but
+takes about eight copies under five charts' own keys. All three choices are
+the operator's of 2026-11-28.

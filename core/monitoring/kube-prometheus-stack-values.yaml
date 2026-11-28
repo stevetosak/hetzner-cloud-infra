@@ -297,14 +297,9 @@ grafana:
   persistence:
     enabled: false
 
-  # Grafana may run on a best-effort Node, such as a self-hosted machine,
-  # because it holds no state (ADR 0016, Placement follows the profile). Only
-  # the toleration, no preference: the scheduler places it like any other pod.
-  tolerations:
-    - key: tosak.net/reliability
-      operator: Equal
-      value: best-effort
-      effect: NoSchedule
+  # No tolerations or affinity here: Grafana's placement on a best-effort Node
+  # comes from the kustomize Component core/placement/best-effort (ADR 0016,
+  # Amendment 2026-11-28), so the rule lives in one place for every service.
 
   testFramework:
     enabled: false

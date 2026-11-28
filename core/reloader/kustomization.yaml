@@ -8,3 +8,8 @@ kind: Kustomization
 resources:
   - reloader.yaml
   - vpa.yaml  # ADR 0014
+
+# Prefer a best-effort Node (ADR 0016, Amendment 2026-11-28); the Component
+# lists which workloads of this directory it moves.
+components:
+  - ../placement/best-effort
