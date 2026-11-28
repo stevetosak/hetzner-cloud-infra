@@ -26,9 +26,11 @@
 #      instead of failing to start, so the Flannel Stage's interface check is
 #      the guard on the Control Plane.
 #
-#   3. The kube-flannel container's resources, sized by ADR 0013 from the
-#      2026-11-01..06 peaks (peak 21 MiB, 19m CPU), against upstream's 100m /
-#      50Mi with no limit. No CPU limit.
+#   3. The kube-flannel container's resources, sized by ADR 0013 against
+#      upstream's 100m / 50Mi with no limit. No CPU limit. Memory from the
+#      2026-11-25..28 peaks: 59.5 MiB on ts1-wk1, the first machine outside
+#      Hetzner, and 41 to 44 MiB on the Hetzner nodes (21 MiB on 2026-11-01..06,
+#      before the mesh). CPU from the 2026-11-01..06 peak of 19m; 17m since.
 #
 # The pod CIDR 10.244.0.0/16 is upstream's own default and already correct.
 #
@@ -187,9 +189,9 @@ spec:
         resources:
           requests:
             cpu: 25m
-            memory: 32Mi
+            memory: 80Mi
           limits:
-            memory: 64Mi
+            memory: 160Mi
         securityContext:
           capabilities:
             add:

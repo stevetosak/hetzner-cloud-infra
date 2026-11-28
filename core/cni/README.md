@@ -27,8 +27,11 @@ straight re-download drops all three.
   failing to start, so the Flannel Stage's interface check is the guard on
   the Control Plane. The second pattern is in Git only until the Providers
   Plan's live step applies it.
-- **The kube-flannel container's resources** — `25m` / `32Mi`, limit `64Mi`,
-  sized by ADR 0013 from measured peaks. Upstream's `100m` / `50Mi` comes back
+- **The kube-flannel container's resources** — `25m` / `80Mi`, limit `160Mi`,
+  sized by ADR 0013 from measured peaks: 59.5 MiB on `ts1-wk1` and 41 to
+  44 MiB on the Hetzner nodes (Prometheus, 2026-11-25 to 11-28). The 64Mi limit
+  before it left `ts1-wk1` 5 MiB from an OOM kill. The VPA object for Flannel
+  stays `Off`, so a resize is this edit and a re-apply. Upstream's `100m` / `50Mi` comes back
   with a re-download.
 
 Pod CIDR `10.244.0.0/16` is upstream's own default and already matches
