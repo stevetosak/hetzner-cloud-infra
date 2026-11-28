@@ -80,8 +80,8 @@ const (
 	meshDownDelay = 10 // seconds
 )
 
-// ByoLeave takes kluster's network parts off a byo machine that leaves the
-// cluster: the site firewall, and wg-mesh with its key. The machine then
+// ByoLeave takes kluster's parts off a byo machine that leaves the cluster:
+// what byo-node-settings wrote, the site firewall, and wg-mesh with its key. The machine then
 // takes SSH at its own address again, as after its install, and can join
 // another cluster with node add. The session to it runs over wg-mesh, so the
 // interface goes last: a transient timer deletes it after meshDownDelay, and
@@ -92,7 +92,7 @@ func (ByoLeave) Name() string    { return "byo-leave" }
 func (ByoLeave) Runbook() string { return byoOutRunbook }
 
 func (ByoLeave) script() string {
-	return `if [ -e ` + siteFirewallPath + ` ]; then systemctl disable --now ` + siteFirewallUnit + `; fi
+	return byoSettingsLeave() + `if [ -e ` + siteFirewallPath + ` ]; then systemctl disable --now ` + siteFirewallUnit + `; fi
 if nft list table inet ` + siteFirewallTable + ` >/dev/null 2>&1; then nft delete table inet ` + siteFirewallTable + `; fi
 rm -f ` + siteFirewallFile + ` ` + siteFirewallPath + `
 systemctl daemon-reload
@@ -108,6 +108,8 @@ fi
 
 func (ByoLeave) checks() []check {
 	return []check{
+		{"no-resolv-conf", "[ ! -e " + ByoResolvConf + " ]"},
+		{"cloud-init-not-off-by-kluster", "! grep -qsF '" + klusterMark + "' " + cloudInitDisabled},
 		{"no-site-firewall", "[ ! -e " + siteFirewallFile + " ] && [ ! -e " + siteFirewallPath + " ] && ! nft list table inet " + siteFirewallTable},
 		{"mesh-disabled", "! systemctl is-enabled --quiet " + meshUnit},
 		{"no-mesh-key", "[ ! -e " + meshConf + " ] && [ ! -e " + meshKeyFile + " ] && [ ! -e " + meshPubFile + " ]"},

@@ -45,6 +45,10 @@ type KubeletArgs struct {
 	// Labels are registered with the Node, as key=value; a kubelet may set
 	// only the keys NodeRestriction allows, such as node.kubernetes.io/*.
 	Labels []string
+	// ResolvConf is the resolver file the kubelet hands to pods, when it is
+	// not the cluster's (resolvConf in kubeadm's kubelet-config): a byo
+	// machine's is kluster's own (byo-node-settings).
+	ResolvConf string
 }
 
 // String is the file's one line. A Hetzner server's line is the one every
@@ -62,6 +66,9 @@ func (a KubeletArgs) String() string {
 	}
 	if len(a.Labels) > 0 {
 		line += " --node-labels=" + strings.Join(a.Labels, ",")
+	}
+	if a.ResolvConf != "" {
+		line += " --resolv-conf=" + a.ResolvConf
 	}
 	return line
 }

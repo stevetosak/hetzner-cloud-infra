@@ -486,6 +486,7 @@ Probe says done:
 | the machine | **byo-check** | Refuses another hostname, release or architecture, or a CA of another cluster (a machine that left a rehearsal without `kubeadm reset`) |
 | the machine | **rotate-host-key** | Makes a new host key on the machine and pins it alone |
 | the machine | **base-host**, **kube-prep** | As on a Worker, with the login user's own key kept and the byo kubelet arguments |
+| the machine | **byo-node-settings** | Writes the pods' resolver file and turns cloud-init off |
 | the machine | **mesh-join-check**, **mesh-key** | Joins the mesh as in [Join the mesh](#join-the-mesh) |
 | every joined machine | **wireguard-mesh** | Brings each `wg-mesh` to the config with the new peer |
 | the machine | **join**, **node-registered** | Joins over the jump; restarts the kubelet when the Node is gone |
@@ -495,8 +496,9 @@ Probe says done:
 The byo kubelet arguments are the mesh address as node IP, the providerID
 `kluster://<site>/<node>`, no `--cloud-provider`, the taint
 `tosak.net/reliability=best-effort:NoSchedule` at registration on a
-best-effort site, and the label
-`node.kubernetes.io/exclude-from-external-load-balancers=true`. In the source of the
+best-effort site, the label
+`node.kubernetes.io/exclude-from-external-load-balancers=true`, and
+`--resolv-conf=/etc/kluster/resolv.conf`. In the source of the
 hcloud cloud controller v1.37.0, its lookup of that providerID fails with an
 error, so it never deletes the Node
 ([ADR 0016](../adr/0016-every-provider-is-a-set-of-capabilities-and-workers-of-any-provider-join-as-equals.md)).
@@ -542,15 +544,32 @@ flags: the kubelet of a running machine never registers again, so
 **node-registered** restarts it, and **node-profile** writes the admin labels
 again.
 
-🔴 **A Node VM on Proxmox does not come back by itself after a reboot.**
-Proxmox's cloud-init data sets `manage_etc_hosts`, so cloud-init writes
-`/etc/hosts` again at every boot and drops the Control Plane endpoint that
-**kube-prep** added; the kubelet then cannot resolve the API server and never
-registers. In the rehearsal the VM, powered on again, failed every
-registration with `lookup k8s-cp.tosak.internal … no such host` until
-`node add` wrote the line back, and registered four seconds later. A Hetzner
-server's cloud-init leaves `/etc/hosts` alone. Until kluster keeps the line
-over a boot, every reboot of such a VM needs `node add` again.
+**byo-node-settings** takes two things away from the machine's installer, so
+that they no longer depend on the site:
+
+- **The pods' resolvers.** The kubelet hands pods `/etc/kluster/resolv.conf`,
+  which holds only `1.1.1.1` and `9.9.9.9` and no search line, instead of the
+  machine's own resolver. On `ts1-wk1` the machine's resolver also held the
+  site router's link-local server and search domains, which systemd-networkd
+  takes from the router's IPv6 advertisements; the rehearsal's pods inherited
+  them. The machine itself keeps its resolver.
+- **The Control Plane endpoint across a boot.** Proxmox's cloud-init data sets
+  `manage_etc_hosts`, so cloud-init writes `/etc/hosts` again at every boot and
+  drops the line **kube-prep** added; the kubelet then cannot resolve the API
+  server and never registers. In the rehearsal the VM, powered on again,
+  failed every registration with `lookup k8s-cp.tosak.internal … no such host`
+  until `node add` wrote the line back. The Stage writes
+  `/etc/cloud/cloud-init.disabled`, so cloud-init stays off at every later
+  boot. The network configuration cloud-init wrote at the first boot stays on
+  disk and still applies. Turning cloud-init off also stops a changed setting
+  in Proxmox's Cloud-Init tab from making the VM a new instance with new SSH
+  host keys, which would break the pinned key. A `cloud-init.disabled` the
+  operator wrote is left as it is.
+
+A `cloud.cfg.d` file with `manage_etc_hosts: false` was not chosen: the
+user-data Proxmox writes is assumed to take precedence over it. Built on
+2026-11-28 and proven by unit tests that run the script and the Probe in bash
+under a temporary root; it has not run on a machine yet.
 
 ## Take a bring-your-own machine out
 
@@ -577,7 +596,7 @@ Worker", then logs in to the machine through the jump. Then:
 |---|---|---|
 | Control Plane | **drain**, **delete-node** | As in "Remove a Worker" |
 | the machine | **byo-reset** | `kubeadm reset -f`, then what it leaves of the pod network: `/etc/cni/net.d`, `/var/lib/cni`, `/run/flannel`, `cni0` and `flannel.1` |
-| the machine | **byo-leave** | Removes the site firewall (unit, file and the `inet kluster_site` table), disables `wg-quick@wg-mesh`, deletes its config and key, and starts the transient timer `kluster-mesh-down`, which deletes `wg-mesh` 10 seconds later |
+| the machine | **byo-leave** | Removes the pods' resolver file and kluster's own `cloud-init.disabled`, so cloud-init runs again at the next boot; removes the site firewall (unit, file and the `inet kluster_site` table), disables `wg-quick@wg-mesh`, deletes its config and key, and starts the transient timer `kluster-mesh-down`, which deletes `wg-mesh` 10 seconds later |
 
 The session to the machine runs over `wg-mesh`, so the interface goes last,
 from the timer; the **byo-leave** Probe passes while the timer is pending.

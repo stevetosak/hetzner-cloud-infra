@@ -98,7 +98,7 @@ Then, on VM 9000:
 | Options → Boot Order | `scsi0` on and first, `net0` off | An imported disk is not in the boot order by itself, and the VM then finds nothing to boot. `net0` would try a network boot first |
 | Cloud-Init → User | `tosak` | Replaces the image's default user `ubuntu` and keeps its sudo without a password; kluster logs in to a byo machine as `tosak` with sudo |
 | Cloud-Init → Password | empty | Nobody logs in with a password, at the console or over SSH |
-| Cloud-Init → DNS servers | `1.1.1.1 9.9.9.9` | Two providers, and not the router: the site firewall drops pod traffic to private addresses, and a pod with `dnsPolicy: Default` uses the Node's servers. Read in the site firewall's rules, not tested |
+| Cloud-Init → DNS servers | `1.1.1.1 9.9.9.9` | The machine's own resolvers: two providers, not the router. Pods do not use them; after the join the kubelet hands pods kluster's own resolver file ([workers runbook](./workers.md#add-a-bring-your-own-machine)) |
 | Cloud-Init → DNS domain | empty | 🔴 An empty field still falls back to the host's search domain, so the VM gets it; it cannot be set to nothing. Harmless here |
 | Cloud-Init → SSH public key | the cluster key, `~/.ssh/hetzner-cluster.pub` | kluster logs in with it; only the public half reaches the VM |
 | Cloud-Init → Upgrade packages | Yes, the default | The first boot installs the security fixes since the image's build; a new kernel runs after the next reboot |
@@ -173,24 +173,19 @@ proves the VM comes back by itself: the same host key, and
 2026-11-25. Its boot log carries `shpchp … pci_hp_register failed with error -16`,
 a harmless message on q35.
 
-🔴 The cloud-init DNS servers are not the only ones the Node uses. On
-`ts1-wk1`, `/run/systemd/resolve/resolv.conf`, the file the kubelet hands to
-pods (`resolvConf` in kluster's kubelet settings), also holds the router's
+🔴 The cloud-init DNS servers are not the only ones the machine uses. On
+`ts1-wk1`, `/run/systemd/resolve/resolv.conf` also holds the router's
 link-local IPv6 server and the router's search domains: systemd-networkd takes
 both from the router's IPv6 advertisements, although the VM has no global IPv6
-address. Every pod on the Node would inherit those search domains. Read in the
-VM on 2026-11-25, and in a pod's `/etc/resolv.conf` on the Node in the
-rehearsal of 2026-11-26. kluster does not set a byo Node's resolver yet; before
-a byo Node joins live, it needs public resolvers, no search domain and no DNS
-from router advertisements. A rehearsal join does not wait for it.
-
-🔴 The reboot check above proves the VM comes back, not that its Node does.
-Proxmox's cloud-init data sets `manage_etc_hosts`, so every boot writes
-`/etc/hosts` again from cloud-init's template and drops the Control Plane
-endpoint that kluster adds at the join; the kubelet then cannot register.
-The rehearsal showed it after a power-off
-([workers runbook](./workers.md#add-a-bring-your-own-machine)). A Node VM needs
-that fixed before it joins live.
+address. Read in the VM on 2026-11-25; in the rehearsal of 2026-11-26 a pod on
+the Node inherited them. Proxmox's cloud-init data also sets
+`manage_etc_hosts`, so every boot writes `/etc/hosts` again and drops the
+Control Plane endpoint; after the rehearsal's power-off the kubelet could not
+register. kluster's **byo-node-settings** Stage handles both at the join: pods
+get kluster's own resolver file, and cloud-init is turned off
+([workers runbook](./workers.md#add-a-bring-your-own-machine)). From the join
+on, a change in the VM's Cloud-Init tab has no effect; `kluster node remove`
+turns cloud-init on again.
 
 ## Reach the site from outside
 

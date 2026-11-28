@@ -31,6 +31,12 @@ import (
 // pins are built for it, so a machine the operator installs runs it too.
 const byoRelease = "24.04"
 
+// byoNameservers are the pods' resolvers on a byo machine: two public
+// providers, the ones a Node VM's cloud-init data names
+// (docs/runbook/build-a-node-vm-on-a-self-hosted-site.md). Never a site's
+// router: the site firewall drops pod traffic to private addresses.
+var byoNameservers = []string{"1.1.1.1", "9.9.9.9"}
+
 // excludeFromLoadBalancers keeps a byo machine out of every cloud load
 // balancer's targets; its kubelet registers it.
 const excludeFromLoadBalancers = "node.kubernetes.io/exclude-from-external-load-balancers"
@@ -244,7 +250,8 @@ func checkOwnNode(nodes []kube.Node, m nodeset.Machine) error {
 // providerID, no cloud provider to wait for, the best-effort taint at
 // registration on such a site, and no cloud load balancer (ADR 0016).
 func byoKubelet(m nodeset.Machine) stages.KubeletArgs {
-	k := stages.KubeletArgs{NodeIP: m.Address.String(), ProviderID: m.ProviderID(), Labels: []string{excludeFromLoadBalancers + "=true"}}
+	k := stages.KubeletArgs{NodeIP: m.Address.String(), ProviderID: m.ProviderID(), Labels: []string{excludeFromLoadBalancers + "=true"},
+		ResolvConf: stages.ByoResolvConf}
 	if t, ok := m.Site.Taint(); ok {
 		k.Taints = []string{t.String()}
 	}
@@ -304,8 +311,9 @@ func (b *byoBuild) run(ctx context.Context) error {
 	return b.proveClosed(ctx)
 }
 
-// hostStages are the machine's own runbook steps: the check, the base host
-// and the Kubernetes packages with its kubelet.
+// hostStages are the machine's own runbook steps: the check, the base host,
+// the Kubernetes packages with its kubelet, and the settings kluster takes
+// over from the machine's installer.
 func (b *byoBuild) hostStages() []stage.Stage {
 	c := b.a.cfg
 	return []stage.Stage{
@@ -313,6 +321,7 @@ func (b *byoBuild) hostStages() []stage.Stage {
 		stages.BaseHost{User: c.Node.User, KeepUserKeys: true, Containerd: c.Versions.Containerd, Runc: c.Versions.Runc},
 		stages.KubePrep{Version: c.Versions.Kubernetes, Endpoint: c.ControlPlane.Endpoint, EndpointIP: c.ControlPlane.PrivateIP,
 			Kubelet: byoKubelet(b.m), HoldCNI: true},
+		stages.ByoNodeSettings{Nameservers: byoNameservers},
 	}
 }
 

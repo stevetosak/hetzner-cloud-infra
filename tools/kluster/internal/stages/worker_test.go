@@ -221,10 +221,12 @@ func TestKubeletArgsOfAMachineOutsideHetzner(t *testing.T) {
 		ProviderID: "kluster://ts1/tswk1",
 		Taints:     []string{"tosak.net/reliability=best-effort:NoSchedule"},
 		Labels:     []string{"node.kubernetes.io/exclude-from-external-load-balancers=true"},
+		ResolvConf: ByoResolvConf,
 	}.String()
 	want := "KUBELET_EXTRA_ARGS=--node-ip=10.101.1.1 --provider-id=kluster://ts1/tswk1 " +
 		"--register-with-taints=tosak.net/reliability=best-effort:NoSchedule " +
-		"--node-labels=node.kubernetes.io/exclude-from-external-load-balancers=true"
+		"--node-labels=node.kubernetes.io/exclude-from-external-load-balancers=true " +
+		"--resolv-conf=/etc/kluster/resolv.conf"
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
