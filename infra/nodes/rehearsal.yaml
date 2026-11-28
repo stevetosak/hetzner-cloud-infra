@@ -4,7 +4,7 @@
 # live Node, and a machine declared here never joins live's mesh.
 #
 # The rehearsal runs the mesh before live does: every Hetzner machine is a
-# machine of the mesh, so a byo machine on ts1 can join.
+# machine of the mesh, so a manual machine on ts1 can join.
 sites:
   hel1:
     provider: hcloud

@@ -11,7 +11,7 @@ import (
 )
 
 // provisioner is how the node commands treat one kind of machine (ADR 0016):
-// hcloud creates a Hetzner server with Terraform, byo takes a machine the
+// hcloud creates a Hetzner server with Terraform, manual takes a machine the
 // operator installed. The host Stages are shared; how a machine is made,
 // reached and checked comes from its provisioner. A new kind is one more
 // type in provisioners.
@@ -25,7 +25,7 @@ type provisioner interface {
 
 var provisioners = map[string]provisioner{
 	nodeset.ProvisionerHcloud: hcloudProvisioner{},
-	nodeset.ProvisionerByo:    byoProvisioner{},
+	nodeset.ProvisionerManual: manualProvisioner{},
 }
 
 // provisionerFor is the provisioner of a machine: the one the Node set names
@@ -77,18 +77,18 @@ func (hcloudProvisioner) replace(ctx context.Context, a *app, name string) error
 	return nodeReplaceHcloud(ctx, a, name)
 }
 
-// byoProvisioner is a machine the operator installed and kluster builds over
-// SSH (docs/runbook/workers.md#add-a-bring-your-own-machine).
-type byoProvisioner struct{}
+// manualProvisioner is a machine the operator installed and kluster builds over
+// SSH (docs/runbook/workers.md#add-a-manual-machine).
+type manualProvisioner struct{}
 
-func (byoProvisioner) add(ctx context.Context, a *app, name string) error {
-	return byoAdd(ctx, a, name)
+func (manualProvisioner) add(ctx context.Context, a *app, name string) error {
+	return manualAdd(ctx, a, name)
 }
 
-func (byoProvisioner) remove(ctx context.Context, a *app, name string) error {
-	return byoRemove(ctx, a, name)
+func (manualProvisioner) remove(ctx context.Context, a *app, name string) error {
+	return manualRemove(ctx, a, name)
 }
 
-func (byoProvisioner) replace(ctx context.Context, a *app, name string) error {
-	return byoReplace(ctx, a, name)
+func (manualProvisioner) replace(ctx context.Context, a *app, name string) error {
+	return manualReplace(ctx, a, name)
 }

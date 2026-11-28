@@ -119,8 +119,8 @@ line.
 
 ## Remove a Worker
 
-This section is for a Hetzner Worker; a byo machine leaves in one run
-([Take a bring-your-own machine out](#take-a-bring-your-own-machine-out)).
+This section is for a Hetzner Worker; a manual machine leaves in one run
+([Take a manual machine out](#take-a-manual-machine-out)).
 `kluster node remove <name>` also runs twice, the other way round. The first
 run takes the Worker out of the cluster, out of the hub and out of the set, and
 leaves the server; the second deletes the server. It refuses a VPN address that
@@ -293,7 +293,7 @@ The profiles live in the environment's Node set file,
 [`infra/nodes/live.yaml`](../../infra/nodes/live.yaml) or
 [`infra/nodes/rehearsal.yaml`](../../infra/nodes/rehearsal.yaml). The Control
 Plane and each Worker of the Worker set belong to the site whose provider is
-`hcloud`, `hel1`; a byo machine belongs to the site its entry in the Node set's
+`hcloud`, `hel1`; a manual machine belongs to the site its entry in the Node set's
 `machines` names. A Node of a best-effort site also carries the taint
 `tosak.net/reliability=best-effort:NoSchedule`, and a Node of high reliability
 carries none. No workload is placed by the labels yet.
@@ -310,7 +310,7 @@ touched. `node add`, `node replace`, `cp init` and `up` run the same Stage
 after the Node is Ready, so a new Node joins with its profile.
 
 kluster refuses, and does not label, a Node that is neither the Control Plane,
-in the Worker set nor a byo machine of the Node set (it knows no site for it), a
+in the Worker set nor a manual machine of the Node set (it knows no site for it), a
 Hetzner Node with no server,
 and a Node whose server stands in a location other than the site's name. The
 other Nodes are still labelled, and the run fails at the end. The same location
@@ -373,7 +373,7 @@ sites:
 machines:
   k8s-cp: { site: hel1, provisioner: hcloud, meshAddress: 10.101.0.1 }
   k8swk1: { site: hel1, provisioner: hcloud, meshAddress: 10.101.0.11 }
-  ts1-wk1: { site: ts1, provisioner: byo, meshAddress: 10.101.1.1 }
+  ts1-wk1: { site: ts1, provisioner: manual, meshAddress: 10.101.1.1 }
 mesh:
   relay: k8swk1 # required with machines on two or more NAT sites
 ```
@@ -382,12 +382,14 @@ A `meshSubnet` is a `/24` inside `10.101.0.0/16`, and no two sites share one. An
 address lies in its site's subnet and is unique. A machine names its
 provisioner, because a site's provider does not say how its machines are made:
 `hcloud` for the Control Plane and the Worker set, on the `hcloud` site only,
-and `byo` for a machine the operator installed, on any other site. The relay is
+and `manual` for a machine the operator installed, on any other site. The relay is
 a machine on a public site. A site whose provider is not `hcloud` holds one
 machine, because kluster does not build the LAN routes between two machines of
-such a site yet. kluster reaches a Hetzner server as `node add` does, and a byo
-machine through the Control Plane (see the next section); a byo machine on a
-public site is refused, because no record holds its public address yet.
+such a site yet. kluster reaches a Hetzner server as `node add` does, and a manual
+machine through the Control Plane (see the next section). Peers dial a
+Hetzner server at the address the Hetzner API gives, and a manual machine on a
+public site at its endpoint in `kube-system/mesh-endpoints`, which `node add`
+writes (see the next section).
 
 `kluster node mesh [<name>]` joins every machine of the section, or the named
 one. `node add`, `node replace`, `cp init` and `up` run the same steps for a
@@ -412,13 +414,18 @@ fails its config does not stop the rest, and the run fails at the end.
 
 kluster compares the store with the Node set before it changes anything. After a
 machine leaves the `machines` section by hand, the run is refused until its data
-key is removed from `kube-system/mesh-peers`. `node remove` of a byo machine
-removes both ([Take a bring-your-own machine out](#take-a-bring-your-own-machine-out));
-`node remove` of a Hetzner Worker does not touch the store.
+key is removed from `kube-system/mesh-peers`. The endpoints are checked the
+same way: an entry of `kube-system/mesh-endpoints` for a machine the Node set
+does not declare, for a Hetzner server or for a machine behind NAT, or one that
+is not a public IPv4 address, refuses the run. `node remove` of a manual machine
+removes its entry from the Node set and from both stores
+([Take a manual machine out](#take-a-manual-machine-out));
+`node remove` of a Hetzner Worker does not touch the stores.
 
 The store keeps no history. Its public record is the mesh catalog: `peers.json`
 on the branch `mesh-catalog`, with each machine's name, site, mesh address and
-public key, and never an endpoint. A CronJob in the namespace `nodes` compares
+public key, and never an endpoint, which lives in `kube-system/mesh-endpoints`
+and is never sent. A CronJob in the namespace `nodes` compares
 the store with the catalog every hour and sends the store to a workflow when the
 two differ, so a hand edit is recorded too, but a change put back within the
 hour leaves no trace. The [nodes README](../../core/nodes/README.md) shows the
@@ -429,28 +436,35 @@ a committed `infra/shared/terraform.tfvars`. The
 [infra README](../../infra/README.md#the-mesh-port) says why a `-var` does not
 hold, and how to prove the rule is gone after the switch is turned off.
 
-## Add a bring-your-own machine
+## Add a manual machine
 
-A bring-your-own (byo) machine is one the operator installs: a self-hosted
-machine behind a router's NAT is the first
+A manual machine is one that kluster does not create: the operator sets it up
+by hand, on the operator's own hardware or on a server rented from another
+provider, and kluster takes it from there. The site's `provider` says which
+of the two it is. A self-hosted machine behind a router's NAT is the first
 ([ADR 0016](../adr/0016-every-provider-is-a-set-of-capabilities-and-workers-of-any-provider-join-as-equals.md#amendments)).
-The first byo join was the Providers Plan's rehearsal of 2026-11-26: the VM
+The first manual join was the Providers Plan's rehearsal of 2026-11-26: the VM
 `ts1-wk1` joined from behind the site's NAT, passed the checks of the Plan's
 finish line, was removed by the dead-node remover after a power-off, came back
 with `node add`, and left with `node remove`
 ([Log](../logs/2026-11-27-a-self-hosted-node-joined-the-rehearsal-from-behind-nat-and-passed-the-three-checks.md)).
-No byo machine has joined live yet.
+It joined live on 2026-11-28 and passed the same checks there
+([Log](../logs/2026-11-28-a-self-hosted-node-joined-live-from-behind-nat-and-passed-the-three-checks.md)).
+A machine on a public site, such as a VPS, joins the same way with one more
+value, its endpoint (below); none has joined yet.
 
-A byo machine is built only when three things hold, and `node add` refuses
+A manual machine is built only when three things hold, and `node add` refuses
 until each does:
 
 - every Node is a machine of the Node set's `machines` section and has joined
-  the mesh ([Join the mesh](#join-the-mesh)), because a byo machine reaches the
+  the mesh ([Join the mesh](#join-the-mesh)), because a manual machine reaches the
   other Nodes only over `wg-mesh`;
 - both Hetzner firewalls admit UDP 51821 (`allow_mesh_udp`, read over the
   Hetzner API);
-- the machine's site in the Node set has a `meshSubnet`, and its reach is
-  `nat`.
+- the machine's site in the Node set has a `meshSubnet`, and a machine on a
+  site whose reach is `public` has an endpoint: `--endpoint`, the
+  `--bootstrap` address when that is public, or the one
+  `kube-system/mesh-endpoints` already holds.
 
 The machine is installed with Ubuntu Server 24.04 on amd64, the release of the
 Hetzner image, with its hostname set to the Node name, a user `tosak` that logs
@@ -472,12 +486,22 @@ console:
 
 ```sh
 cd tools/kluster
-kluster node add ts1-wk1 --provisioner byo --site ts1 --apply   # run 1: the entry
+kluster node add ts1-wk1 --provisioner manual --site ts1 --apply   # run 1: the entry
 git add ../../infra/nodes/live.yaml && git commit -m "…"
 kluster node add ts1-wk1                                          # Plan Mode
 kluster node add ts1-wk1 --bootstrap 192.168.1.20 \
   --host-key SHA256:… --apply                                     # run 2
 ```
+
+On a site whose reach is `public`, the other machines dial this one at its
+endpoint, a public IPv4 address: `--endpoint`, or the `--bootstrap` address
+when that is public, as on a VPS whose only address is its public one. Run 2
+writes it to `kube-system/mesh-endpoints` before the mesh join, whose configs
+need it, and a later run with `--endpoint` moves it. It stays out of Git and
+out of the mesh catalog, because an endpoint shows where a site is
+([ADR 0016, Amendment 2026-11-28](../adr/0016-every-provider-is-a-set-of-capabilities-and-workers-of-any-provider-join-as-equals.md#amendments)).
+A machine behind NAT dials out and has no endpoint; `--endpoint` is refused
+there.
 
 Run 2 runs from a laptop on the machine's LAN, or from one with
 [the site's Tailscale route](./build-a-node-vm-on-a-self-hosted-site.md#reach-the-site-from-outside)
@@ -488,17 +512,17 @@ Probe says done:
 
 | Where | Stage | What it does |
 |---|---|---|
-| the machine | **byo-check** | Refuses another hostname, release or architecture, or a CA of another cluster (a machine that left a rehearsal without `kubeadm reset`) |
+| the machine | **manual-check** | Refuses another hostname, release or architecture, or a CA of another cluster (a machine that left a rehearsal without `kubeadm reset`) |
 | the machine | **rotate-host-key** | Makes a new host key on the machine and pins it alone |
-| the machine | **base-host**, **kube-prep** | As on a Worker, with the login user's own key kept and the byo kubelet arguments |
-| the machine | **byo-node-settings** | Writes the pods' resolver file and turns cloud-init off |
+| the machine | **base-host**, **kube-prep** | As on a Worker, with the login user's own key kept and the manual kubelet arguments |
+| the machine | **manual-node-settings** | Writes the pods' resolver file and turns cloud-init off |
 | the machine | **mesh-join-check**, **mesh-key** | Joins the mesh as in [Join the mesh](#join-the-mesh) |
 | every joined machine | **wireguard-mesh** | Brings each `wg-mesh` to the config with the new peer |
 | the machine | **join**, **node-registered** | Joins over the jump; restarts the kubelet when the Node is gone |
 | Control Plane | **node-ready**, **node-profile** | Waits for the Node, then writes the profile labels and the taint |
 | the machine | **site-firewall** | Closes the machine to everything but the mesh |
 
-The byo kubelet arguments are the mesh address as node IP, the providerID
+The manual kubelet arguments are the mesh address as node IP, the providerID
 `kluster://<site>/<node>`, no `--cloud-provider`, the taint
 `tosak.net/reliability=best-effort:NoSchedule` at registration on a
 best-effort site, the label
@@ -544,12 +568,21 @@ packets to the LAN are dropped, while SSH over the mesh and from a pod, a pod's
 packets to the internet and the Control Plane, and the replies of a connection
 the machine opens all pass.
 
+On a site whose reach is `public`, the same table also accepts UDP 51821, the
+mesh's handshakes, and nothing else new from outside. Such a machine has no
+provider firewall in front of it, and SSH, the kubelet's port 10250 and
+Flannel's VXLAN port 8472 listen on every address. `TestSiteFirewallLabPublic`
+builds a machine with a public address and a mesh link and passes when, from
+the internet, only UDP 51821 and ping reach it, while SSH, the kubelet's port
+and VXLAN are dropped there and pass over the mesh; the rules of a NAT site
+keep UDP 51821 closed as well. No machine on a public site has run it yet.
+
 A Node the dead-node remover deleted comes back with the same command and no
 flags: the kubelet of a running machine never registers again, so
 **node-registered** restarts it, and **node-profile** writes the admin labels
 again.
 
-**byo-node-settings** takes two things away from the machine's installer, so
+**manual-node-settings** takes two things away from the machine's installer, so
 that they no longer depend on the site:
 
 - **The pods' resolvers.** The kubelet hands pods `/etc/kluster/resolv.conf`,
@@ -580,9 +613,9 @@ seconds after the boot with no `node add`, with cloud-init disabled, the
 endpoint line kept and pods resolving through `1.1.1.1` and `9.9.9.9` only
 ([Log](../logs/2026-11-28-a-self-hosted-node-joined-live-from-behind-nat-and-passed-the-three-checks.md)).
 
-## Take a bring-your-own machine out
+## Take a manual machine out
 
-A byo machine has no server to delete and no Terraform state, so
+A manual machine has no server to delete and no Terraform state, so
 `kluster node remove <name>` takes it out in one run, and the machine is left
 as it was after its install: it takes SSH at its own address again and can
 join another cluster, a rehearsal machine moving to live for example, with
@@ -604,14 +637,15 @@ Worker", then logs in to the machine through the jump. Then:
 | Where | Stage | What it does |
 |---|---|---|
 | Control Plane | **drain**, **delete-node** | As in "Remove a Worker" |
-| the machine | **byo-reset** | `kubeadm reset -f`, then what it leaves of the pod network: `/etc/cni/net.d`, `/var/lib/cni`, `/run/flannel`, `cni0` and `flannel.1` |
-| the machine | **byo-leave** | Removes the pods' resolver file and kluster's own `cloud-init.disabled`, so cloud-init runs again at the next boot; removes the site firewall (unit, file and the `inet kluster_site` table), disables `wg-quick@wg-mesh`, deletes its config and key, and starts the transient timer `kluster-mesh-down`, which deletes `wg-mesh` 10 seconds later |
+| the machine | **manual-reset** | `kubeadm reset -f`, then what it leaves of the pod network: `/etc/cni/net.d`, `/var/lib/cni`, `/run/flannel`, `cni0` and `flannel.1` |
+| the machine | **manual-leave** | Removes the pods' resolver file and kluster's own `cloud-init.disabled`, so cloud-init runs again at the next boot; removes the site firewall (unit, file and the `inet kluster_site` table), disables `wg-quick@wg-mesh`, deletes its config and key, and starts the transient timer `kluster-mesh-down`, which deletes `wg-mesh` 10 seconds later |
 
 The session to the machine runs over `wg-mesh`, so the interface goes last,
-from the timer; the **byo-leave** Probe passes while the timer is pending.
+from the timer; the **manual-leave** Probe passes while the timer is pending.
 kluster then dials the machine's SSH port at its mesh address through the
 Control Plane, which still holds its peer, until the dial fails, for one minute
-at most. Then the machine's data key leaves `kube-system/mesh-peers`, its entry
+at most. Then the machine's data key leaves `kube-system/mesh-peers` and
+`kube-system/mesh-endpoints`, its entry
 leaves the Node set (read back), its pin at the mesh address is dropped, and
 every other machine's `wg-mesh` is brought to its config as `node mesh` does.
 If that last step fails, the machine is already out of the cluster and its
@@ -620,7 +654,7 @@ records: `kluster node mesh --apply` finishes it.
 kubeadm v1.37.0 stops the kubelet and removes the Kubernetes containers, the
 cluster's CA, the kubeconfig files and `/var/lib/kubelet`, but no CNI file and
 no iptables rule (read in `cmd/kubeadm/app/cmd/phases/reset/cleanupnode.go` on
-2026-11-24). **byo-reset** removes the pod network's files and interfaces
+2026-11-24). **manual-reset** removes the pod network's files and interfaces
 because a new Node can get another pod subnet, and the bridge plugin refuses a
 `cni0` that holds the old one. The iptables chains of kube-proxy and Flannel
 stay; both rewrite their own at the next join.
@@ -634,18 +668,18 @@ store, the Node set, the pin and the mesh follow as above. A machine taken out
 this way still holds its mesh key and site firewall, so it is reinstalled
 before it joins again.
 
-`node replace` runs the byo checks of `node add` (every Node in the mesh, both
+`node replace` runs the checks `node add` runs for a manual machine (every Node in the mesh, both
 Hetzner firewalls open on the mesh port), the database gate and the last-Worker
-check, then **drain**, **delete-node** and **byo-reset**, and builds the machine
+check, then **drain**, **delete-node** and **manual-reset**, and builds the machine
 again over the jump as `node add` does, with its entry, mesh key, site firewall
 and pins kept. A dead or reinstalled machine goes out with
 `node remove --unreachable` and comes back with `node add`.
 
 Both commands are proven by unit tests of the order, the gates and the
-refusals, and **byo-leave**'s Probe in bash with stubbed commands. `node remove`
+refusals, and **manual-leave**'s Probe in bash with stubbed commands. `node remove`
 also ran in the rehearsal of 2026-11-26: every Stage passed, kluster read back
 that the machine no longer answered at its mesh address, and the machine took
-SSH at its LAN address again. `node replace` of a byo machine has not run on a
+SSH at its LAN address again. `node replace` of a manual machine has not run on a
 cluster.
 
 ## Change the pod MTU

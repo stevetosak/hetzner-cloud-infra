@@ -14,9 +14,9 @@ import (
 	"github.com/stevetosak/hetzner-cloud-infra/tools/kluster/internal/stage"
 )
 
-// The byo check in real bash, with hostname and dpkg stubbed: the laptop's
+// The Stage manual-check in real bash, with hostname and dpkg stubbed: the laptop's
 // own release passes, and each other fact fails by its name.
-func TestByoCheckInBash(t *testing.T) {
+func TestManualCheckInBash(t *testing.T) {
 	release := laptopRelease(t)
 	ctx := context.Background()
 	for _, c := range []struct {
@@ -29,7 +29,7 @@ func TestByoCheckInBash(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			sh := stubbedCommands(t, map[string]string{"hostname": "echo " + c.host, "dpkg": "echo " + c.arch})
-			st, err := ByoCheck{Node: "tswk1", Release: c.release, ClusterCA: "x"}.Probe(ctx, &stage.Host{Exec: sh})
+			st, err := ManualCheck{Node: "tswk1", Release: c.release, ClusterCA: "x"}.Probe(ctx, &stage.Host{Exec: sh})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -72,7 +72,7 @@ func stubbedCommands(t *testing.T, stubs map[string]string) stubbedBash {
 
 // A machine without a CA, or with the cluster's, passes; one that holds
 // another cluster's CA does not.
-func TestByoCheckClusterCAInBash(t *testing.T) {
+func TestManualCheckClusterCAInBash(t *testing.T) {
 	dir := t.TempDir()
 	ca := filepath.Join(dir, "ca.crt")
 	sum := sha256.Sum256([]byte("cluster CA\n"))
@@ -100,9 +100,9 @@ func TestByoCheckClusterCAInBash(t *testing.T) {
 	}
 }
 
-func TestByoCheckActRefusesWithWhatIsMissing(t *testing.T) {
+func TestManualCheckActRefusesWithWhatIsMissing(t *testing.T) {
 	sh := &scriptHost{out: map[string]string{"if ! ": "hostname tswk1\namd64"}}
-	err := ByoCheck{Node: "tswk1", Release: "24.04"}.Act(context.Background(), &stage.Host{Exec: sh})
+	err := ManualCheck{Node: "tswk1", Release: "24.04"}.Act(context.Background(), &stage.Host{Exec: sh})
 	if err == nil || !strings.Contains(err.Error(), "it lacks hostname tswk1, amd64") {
 		t.Fatalf("got %v", err)
 	}
@@ -193,10 +193,10 @@ func TestSiteFirewallScript(t *testing.T) {
 	}
 }
 
-// byo-reset clears what kubeadm reset leaves of the pod network, and deletes
+// manual-reset clears what kubeadm reset leaves of the pod network, and deletes
 // an interface only when it is there, so a second run passes under set -e.
-func TestByoResetScript(t *testing.T) {
-	s := ByoReset{}.script()
+func TestManualResetScript(t *testing.T) {
+	s := ManualReset{}.script()
 	reset := strings.Index(s, "kubeadm reset -f")
 	for _, want := range []string{"rm -rf /etc/cni/net.d /var/lib/cni /run/flannel",
 		"if ip link show cni0 >/dev/null 2>&1; then ip link delete cni0; fi",
@@ -210,8 +210,8 @@ func TestByoResetScript(t *testing.T) {
 
 // The machine's session runs over wg-mesh: only the timer deletes the
 // interface, after the site firewall and the key are gone.
-func TestByoLeaveTakesWgMeshDownLast(t *testing.T) {
-	s := ByoLeave{}.script()
+func TestManualLeaveTakesWgMeshDownLast(t *testing.T) {
+	s := ManualLeave{}.script()
 	timer := strings.Index(s, "systemd-run")
 	if timer < 0 {
 		t.Fatalf("no timer:\n%s", s)
@@ -225,15 +225,15 @@ func TestByoLeaveTakesWgMeshDownLast(t *testing.T) {
 		t.Errorf("wg-mesh is deleted outside the timer:\n%s", s)
 	}
 	if strings.Contains(s, "flush ruleset") {
-		t.Error("byo-leave flushes rules that are not kluster's")
+		t.Error("manual-leave flushes rules that are not kluster's")
 	}
 	syntaxCheck(t, s)
 }
 
-// The Probe right after byo-leave runs while wg-mesh still carries the
+// The Probe right after manual-leave runs while wg-mesh still carries the
 // session: a pending timer counts as down, and an interface with no timer
 // does not.
-func TestByoLeaveProbeInBash(t *testing.T) {
+func TestManualLeaveProbeInBash(t *testing.T) {
 	ctx := context.Background()
 	for _, c := range []struct {
 		name, ip, timer string
@@ -249,7 +249,7 @@ func TestByoLeaveProbeInBash(t *testing.T) {
 				"nft":       "exit 1",
 				"systemctl": `case "$*" in *` + meshDownUnit + `.timer*) ` + c.timer + ` ;; *) exit 1 ;; esac`,
 			})
-			st, err := ByoLeave{}.Probe(ctx, &stage.Host{Exec: sh})
+			st, err := ManualLeave{}.Probe(ctx, &stage.Host{Exec: sh})
 			if err != nil {
 				t.Fatal(err)
 			}

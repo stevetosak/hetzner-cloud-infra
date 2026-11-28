@@ -23,9 +23,9 @@ func init() {
 
 var nodeReplaceCmd = &cobra.Command{
 	Use:   "replace <name>",
-	Short: "Replace one Worker: take it out, delete its server, create it again under the same name and build it; a byo machine is rebuilt in place (docs/runbook/workers.md)",
-	Long: "One run, with no commit. A byo machine of the Node set is rebuilt in place " +
-		"(docs/runbook/workers.md#take-a-bring-your-own-machine-out): after node add's byo checks and the checks " +
+	Short: "Replace one Worker: take it out, delete its server, create it again under the same name and build it; a manual machine is rebuilt in place (docs/runbook/workers.md)",
+	Long: "One run, with no commit. A manual machine of the Node set is rebuilt in place " +
+		"(docs/runbook/workers.md#take-a-manual-machine-out): after the checks node add runs for a manual machine and the checks " +
 		"below, kluster drains and deletes its Node, resets it over the jump (kubeadm reset and the pod network's " +
 		"leftovers) and builds and joins it again as node add does. Its entry, mesh key, site firewall and pins " +
 		"stay; a dead or reinstalled machine goes out with node remove --unreachable and comes back with node add. " +

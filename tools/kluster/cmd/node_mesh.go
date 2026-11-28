@@ -31,8 +31,10 @@ var nodeMeshCmd = &cobra.Command{
 	Long: "Every machine of the Node set's machines section, or the named one, passes the join checks, makes its " +
 		"own key and writes the public half to the ConfigMap " + meshstore.Namespace + "/" + meshstore.Name + ". " +
 		"Then every machine that has joined gets its config, because a new key changes the peers of the others. " +
+		"Peers dial a Hetzner server at the address the Hetzner API gives, and a manual machine on a public site at " +
+		"the one node add wrote to " + meshstore.Namespace + "/" + meshstore.EndpointsName + ". " +
 		"A Node set without machines changes nothing. kluster logs in to the Control Plane and the Worker set " +
-		"as node add does, and to a byo machine through a jump over the Control Plane. node add, node " +
+		"as node add does, and to a manual machine through a jump over the Control Plane. node add, node " +
 		"replace, cp init and up run the same steps for the machine they build. Live goes through WireGuard and " +
 		"opens nothing; a rehearsal opens bootstrap SSH and closes it at the end.",
 	Args: cobra.MaximumNArgs(1),
@@ -160,7 +162,7 @@ func (a *app) newMeshRun(ctx context.Context, set *nodeset.Set, cp *stage.Host, 
 	sessions := &meshSessions{
 		open: map[string]*stage.Host{cp.Name: cp},
 		dial: func(ctx context.Context, name string) (*stage.Host, func(), error) {
-			if m, ok := set.Mesh().Machine(name); ok && m.Provisioner == nodeset.ProvisionerByo {
+			if m, ok := set.Mesh().Machine(name); ok && m.Provisioner == nodeset.ProvisionerManual {
 				return a.dialJump(ctx, cp, m)
 			}
 			w, ok := workers.Get(name)
@@ -183,6 +185,7 @@ func (a *app) newMeshRun(ctx context.Context, set *nodeset.Set, cp *stage.Host, 
 			servers:      servers,
 		},
 		store:     meshstore.ConfigMap{Client: kube.Kubectl{Exec: cp.Exec}},
+		endpoints: meshstore.EndpointConfigMap{Client: kube.Kubectl{Exec: cp.Exec}},
 		host:      sessions.host,
 		runStages: func(ctx context.Context, s []stage.Stage, h *stage.Host) error { return stage.Run(ctx, s, h, opts) },
 		publicKey: stages.MeshPublicKey,
@@ -217,7 +220,7 @@ func (s *meshSessions) close() {
 	}
 }
 
-// meshHost is a machine of the mesh and the Hetzner server behind it; a byo
+// meshHost is a machine of the mesh and the Hetzner server behind it; a manual
 // machine has none.
 type meshHost struct {
 	machine nodeset.Machine
@@ -257,11 +260,11 @@ func (i meshInventory) host(m nodeset.Machine) (meshHost, error) {
 	case nodeset.ProvisionerHcloud:
 		srv, err := i.server(m)
 		return meshHost{machine: m, server: srv}, err
-	case nodeset.ProvisionerByo:
+	case nodeset.ProvisionerManual:
 		if m.Name == i.controlPlane || slices.Contains(i.workers, m.Name) {
 			return meshHost{}, fmt.Errorf("mesh machine %s has provisioner %s, but %s or the Worker set holds that name", m.Name, m.Provisioner, i.controlPlane)
 		}
-		return meshHost{machine: m}, checkByoReach(m.Name, m.Site)
+		return meshHost{machine: m}, nil
 	}
 	return meshHost{}, fmt.Errorf("mesh machine %s: kluster has no provisioner %s", m.Name, m.Provisioner)
 }
@@ -280,10 +283,10 @@ func (i meshInventory) server(m nodeset.Machine) (*cloud.Server, error) {
 	return i.servers[at], nil
 }
 
-// meshMembers joins the Node set, the store and the Hetzner API into the
+// meshMembers joins the Node set, the stores and the Hetzner API into the
 // machines the renderer takes. A machine with no entry has not joined yet, so
 // it is no peer of the others.
-func meshMembers(ready []meshHost, entries map[string]meshstore.Entry) ([]mesh.Machine, error) {
+func meshMembers(ready []meshHost, entries map[string]meshstore.Entry, endpoints map[string]netip.Addr) ([]mesh.Machine, error) {
 	var members []mesh.Machine
 	var errs []error
 	for _, h := range ready {
@@ -291,7 +294,7 @@ func meshMembers(ready []meshHost, entries map[string]meshstore.Entry) ([]mesh.M
 		if !joined {
 			continue
 		}
-		member, err := meshMember(h, e)
+		member, err := meshMember(h, e, endpoints)
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -301,11 +304,9 @@ func meshMembers(ready []meshHost, entries map[string]meshstore.Entry) ([]mesh.M
 	return members, errors.Join(errs...)
 }
 
-func meshMember(h meshHost, e meshstore.Entry) (mesh.Machine, error) {
+func meshMember(h meshHost, e meshstore.Entry, endpoints map[string]netip.Addr) (mesh.Machine, error) {
 	if h.server == nil {
-		// A byo machine stands behind NAT (checkByoReach): it dials out, so
-		// its peers need no address of it but its mesh one.
-		return mesh.Machine{Name: h.machine.Name, Site: h.machine.Site.Name, Address: h.machine.Address, PublicKey: e.PublicKey}, nil
+		return manualMember(h.machine, e, endpoints)
 	}
 	public, err := netip.ParseAddr(h.server.PublicIP)
 	if err != nil {
@@ -329,10 +330,28 @@ func meshMember(h meshHost, e meshstore.Entry) (mesh.Machine, error) {
 	}, nil
 }
 
+// manualMember is a manual machine of the mesh. Behind NAT it dials out, so its
+// peers need no address of it but its mesh one; on a public site they dial
+// the endpoint node add wrote to kube-system/mesh-endpoints.
+func manualMember(m nodeset.Machine, e meshstore.Entry, endpoints map[string]netip.Addr) (mesh.Machine, error) {
+	member := mesh.Machine{Name: m.Name, Site: m.Site.Name, Address: m.Address, PublicKey: e.PublicKey}
+	if m.Site.Reach != "public" {
+		return member, nil
+	}
+	endpoint, ok := endpoints[m.Name]
+	if !ok {
+		return mesh.Machine{}, fmt.Errorf("mesh machine %s stands on site %s, whose reach is public, but %s/%s holds no endpoint for it: kluster node add %s --endpoint <its public address>",
+			m.Name, m.Site.Name, meshstore.Namespace, meshstore.EndpointsName, m.Name)
+	}
+	member.Public, member.Endpoint = true, endpoint
+	return member, nil
+}
+
 // meshRun is one pass over the mesh: the joins, then every config.
 type meshRun struct {
 	inventory meshInventory
 	store     meshstore.Store
+	endpoints meshstore.EndpointStore
 	host      func(ctx context.Context, name string) (*stage.Host, error)
 	runStages func(ctx context.Context, s []stage.Stage, h *stage.Host) error
 	publicKey func(ctx context.Context, h *stage.Host) (string, error)
@@ -361,6 +380,13 @@ func (r *meshRun) run(ctx context.Context, only string) error {
 	if err := meshstore.Check(entries, r.inventory.mesh); err != nil {
 		return err
 	}
+	endpoints, err := r.endpoints.All(ctx)
+	if err != nil {
+		return err
+	}
+	if err := meshstore.CheckEndpoints(endpoints, r.inventory.mesh); err != nil {
+		return err
+	}
 	for _, h := range ready {
 		if only != "" && h.machine.Name != only {
 			continue
@@ -369,7 +395,7 @@ func (r *meshRun) run(ctx context.Context, only string) error {
 			return err
 		}
 	}
-	err = r.converge(ctx, ready, entries)
+	err = r.converge(ctx, ready, entries, endpoints)
 	return errors.Join(err, r.report(refused, only))
 }
 
@@ -426,8 +452,8 @@ func (r *meshRun) join(ctx context.Context, h meshHost, entries map[string]meshs
 }
 
 // converge brings every joined machine to its config.
-func (r *meshRun) converge(ctx context.Context, ready []meshHost, entries map[string]meshstore.Entry) error {
-	members, err := meshMembers(ready, entries)
+func (r *meshRun) converge(ctx context.Context, ready []meshHost, entries map[string]meshstore.Entry, endpoints map[string]netip.Addr) error {
+	members, err := meshMembers(ready, entries, endpoints)
 	if err != nil {
 		return err
 	}

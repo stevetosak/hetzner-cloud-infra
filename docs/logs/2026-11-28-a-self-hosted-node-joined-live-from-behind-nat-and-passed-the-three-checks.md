@@ -20,7 +20,7 @@ ran the three checks of Part B of the
 The operator chose a kluster Stage over cloud-init data in Proxmox, which only
 that site would carry. The Stage **byo-node-settings** runs after kube-prep on
 byo machines only
-([Add a bring-your-own machine](../runbook/workers.md#add-a-bring-your-own-machine)).
+([Add a bring-your-own machine](../runbook/workers.md#add-a-manual-machine)).
 It writes `/etc/kluster/resolv.conf` with `1.1.1.1` and `9.9.9.9` and no search
 line, and the byo kubelet gets `--resolv-conf` pointing at it; a file of its own
 is the same on every provider, where a systemd-networkd drop-in would depend on

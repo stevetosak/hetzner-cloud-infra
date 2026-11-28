@@ -59,7 +59,7 @@ a delete that would break the floor is refused.
       ([Build a Node VM on a self-hosted site](../runbook/build-a-node-vm-on-a-self-hosted-site.md)).
       Left for the grill: the memory per VM, and how the gRPC server reaches
       the Proxmox API, since the host is not a Node and not in the mesh.
-- [ ] The VM image: Ubuntu Server that joins through the bring-your-own node
+- [ ] The VM image: Ubuntu Server that joins through the manual node
       steps, with the best-effort taint and a node group label.
 - [ ] The gRPC server: the `spare-vm` group (minimum 0, maximum set by the
       machine's memory), create and destroy, the template node the autoscaler plans

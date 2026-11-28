@@ -20,7 +20,7 @@ straight re-download drops all three.
   one: pod traffic would leave the private network and the derived MTU would
   be wrong. Flannel tries the patterns in order and takes the first match
   (v0.28.9 `main.go`): a Hetzner server matches its private address
-  `10.0.x.x`, and a bring-your-own machine, which has none, matches its mesh
+  `10.0.x.x`, and a manual machine, which has none, matches its mesh
   address `10.101.x.x` (ADR 0016). The public address, the VPN address
   `10.100.0.x` and loopback match neither. The second pattern has a cost: a
   Hetzner server that lost its private address binds `wg-mesh` instead of

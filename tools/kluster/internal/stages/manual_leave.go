@@ -8,9 +8,9 @@ import (
 	"github.com/stevetosak/hetzner-cloud-infra/tools/kluster/internal/stage"
 )
 
-// byoOutRunbook is the Workers runbook's section on a byo machine that
+// manualOutRunbook is the Workers runbook's section on a manual machine that
 // leaves or is rebuilt.
-const byoOutRunbook = "docs/runbook/workers.md#take-a-bring-your-own-machine-out"
+const manualOutRunbook = "docs/runbook/workers.md#take-a-manual-machine-out"
 
 // What the pod network leaves on a machine after kubeadm reset: the CNI
 // config and the IP allocations of the bridge plugin, Flannel's subnet file,
@@ -23,18 +23,18 @@ var (
 	podNetworkLinks = []string{"cni0", "flannel.1"}
 )
 
-// ByoReset undoes the join of a byo machine, so it can leave the cluster or
+// ManualReset undoes the join of a manual machine, so it can leave the cluster or
 // join again as a new Node: kubeadm reset, then the pod network's leftovers.
 // A new Node can get another pod subnet, and the bridge plugin refuses a cni0
 // that holds the old one. The packages, the mesh and the site firewall stay.
 // So do the iptables chains: kube-proxy and Flannel rewrite theirs at the
 // next join.
-type ByoReset struct{}
+type ManualReset struct{}
 
-func (ByoReset) Name() string    { return "byo-reset" }
-func (ByoReset) Runbook() string { return byoOutRunbook }
+func (ManualReset) Name() string    { return "manual-reset" }
+func (ManualReset) Runbook() string { return manualOutRunbook }
 
-func (ByoReset) script() string {
+func (ManualReset) script() string {
 	s := "if command -v kubeadm >/dev/null; then kubeadm reset -f; fi\nrm -rf"
 	for _, d := range podNetworkDirs {
 		s += " " + d
@@ -46,7 +46,7 @@ func (ByoReset) script() string {
 	return s
 }
 
-func (ByoReset) checks() []check {
+func (ManualReset) checks() []check {
 	c := []check{
 		{"no-kubelet-conf", "[ ! -e /etc/kubernetes/kubelet.conf ]"},
 		{"no-cluster-ca", "[ ! -e " + clusterCAFile + " ]"},
@@ -61,18 +61,18 @@ func (ByoReset) checks() []check {
 	return c
 }
 
-func (r ByoReset) Probe(ctx context.Context, h *stage.Host) (stage.Status, error) {
+func (r ManualReset) Probe(ctx context.Context, h *stage.Host) (stage.Status, error) {
 	return probe(ctx, h, r.checks())
 }
 
-func (r ByoReset) Preview(context.Context, *stage.Host) (string, error) { return r.script(), nil }
+func (r ManualReset) Preview(context.Context, *stage.Host) (string, error) { return r.script(), nil }
 
-func (r ByoReset) Act(ctx context.Context, h *stage.Host) error {
+func (r ManualReset) Act(ctx context.Context, h *stage.Host) error {
 	_, err := runScript(ctx, h, r.Name(), r.script())
 	return err
 }
 
-// The transient timer that takes wg-mesh down after ByoLeave, and its delay:
+// The transient timer that takes wg-mesh down after ManualLeave, and its delay:
 // long enough for the Stage's Probe to run over the session that wg-mesh
 // carries.
 const (
@@ -80,19 +80,19 @@ const (
 	meshDownDelay = 10 // seconds
 )
 
-// ByoLeave takes kluster's parts off a byo machine that leaves the cluster:
-// what byo-node-settings wrote, the site firewall, and wg-mesh with its key. The machine then
+// ManualLeave takes kluster's parts off a manual machine that leaves the cluster:
+// what manual-node-settings wrote, the site firewall, and wg-mesh with its key. The machine then
 // takes SSH at its own address again, as after its install, and can join
 // another cluster with node add. The session to it runs over wg-mesh, so the
 // interface goes last: a transient timer deletes it after meshDownDelay, and
 // the Probe passes while that timer is pending.
-type ByoLeave struct{}
+type ManualLeave struct{}
 
-func (ByoLeave) Name() string    { return "byo-leave" }
-func (ByoLeave) Runbook() string { return byoOutRunbook }
+func (ManualLeave) Name() string    { return "manual-leave" }
+func (ManualLeave) Runbook() string { return manualOutRunbook }
 
-func (ByoLeave) script() string {
-	return byoSettingsLeave() + `if [ -e ` + siteFirewallPath + ` ]; then systemctl disable --now ` + siteFirewallUnit + `; fi
+func (ManualLeave) script() string {
+	return manualSettingsLeave() + `if [ -e ` + siteFirewallPath + ` ]; then systemctl disable --now ` + siteFirewallUnit + `; fi
 if nft list table inet ` + siteFirewallTable + ` >/dev/null 2>&1; then nft delete table inet ` + siteFirewallTable + `; fi
 rm -f ` + siteFirewallFile + ` ` + siteFirewallPath + `
 systemctl daemon-reload
@@ -106,9 +106,9 @@ fi
 `
 }
 
-func (ByoLeave) checks() []check {
+func (ManualLeave) checks() []check {
 	return []check{
-		{"no-resolv-conf", "[ ! -e " + ByoResolvConf + " ]"},
+		{"no-resolv-conf", "[ ! -e " + ManualResolvConf + " ]"},
 		{"cloud-init-not-off-by-kluster", "! grep -qsF '" + klusterMark + "' " + cloudInitDisabled},
 		{"no-site-firewall", "[ ! -e " + siteFirewallFile + " ] && [ ! -e " + siteFirewallPath + " ] && ! nft list table inet " + siteFirewallTable},
 		{"mesh-disabled", "! systemctl is-enabled --quiet " + meshUnit},
@@ -117,13 +117,13 @@ func (ByoLeave) checks() []check {
 	}
 }
 
-func (l ByoLeave) Probe(ctx context.Context, h *stage.Host) (stage.Status, error) {
+func (l ManualLeave) Probe(ctx context.Context, h *stage.Host) (stage.Status, error) {
 	return probe(ctx, h, l.checks())
 }
 
-func (l ByoLeave) Preview(context.Context, *stage.Host) (string, error) { return l.script(), nil }
+func (l ManualLeave) Preview(context.Context, *stage.Host) (string, error) { return l.script(), nil }
 
-func (l ByoLeave) Act(ctx context.Context, h *stage.Host) error {
+func (l ManualLeave) Act(ctx context.Context, h *stage.Host) error {
 	_, err := runScript(ctx, h, l.Name(), l.script())
 	return err
 }

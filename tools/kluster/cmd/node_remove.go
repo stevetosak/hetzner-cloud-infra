@@ -26,14 +26,14 @@ import (
 func init() {
 	nodeCmd.AddCommand(nodeRemoveCmd)
 	nodeRemoveCmd.Flags().BoolVar(&nodeRemoveFlags.unreachable, "unreachable", false,
-		"byo: take out a machine kluster cannot log in to (dead, powered off or reinstalled), or finish a run that stopped after it left the mesh: "+
+		"manual: take out a machine kluster cannot log in to (dead, powered off or reinstalled), or finish a run that stopped after it left the mesh: "+
 			"no drain and no step on the machine; a Ready Node is refused")
 }
 
 var nodeRemoveCmd = &cobra.Command{
 	Use:   "remove <name>",
-	Short: "Remove one Worker: take it out of the cluster and the hub, then delete its server; a byo machine leaves in one run (docs/runbook/workers.md)",
-	Long: "A byo machine of the Node set leaves in one run (docs/runbook/workers.md#take-a-bring-your-own-machine-out): " +
+	Short: "Remove one Worker: take it out of the cluster and the hub, then delete its server; a manual machine leaves in one run (docs/runbook/workers.md)",
+	Long: "A manual machine of the Node set leaves in one run (docs/runbook/workers.md#take-a-manual-machine-out): " +
 		"after the same checks, kluster drains and deletes its Node, resets it over the jump (kubeadm reset and the " +
 		"pod network's leftovers), takes the site firewall and wg-mesh with its key off it, and checks that it no " +
 		"longer answers at its mesh address. Then its key leaves " + meshstore.Namespace + "/" + meshstore.Name + ", its entry " +

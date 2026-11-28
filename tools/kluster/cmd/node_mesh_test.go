@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/netip"
 	"slices"
 	"strings"
@@ -100,6 +101,28 @@ func (s *fakeMeshStore) Remove(_ context.Context, name string) error {
 	return nil
 }
 
+type fakeEndpointStore struct {
+	endpoints map[string]netip.Addr
+	puts      []string
+	removes   []string
+}
+
+func (s *fakeEndpointStore) All(context.Context) (map[string]netip.Addr, error) {
+	return maps.Clone(s.endpoints), nil
+}
+
+func (s *fakeEndpointStore) Put(_ context.Context, name string, addr netip.Addr) error {
+	s.puts = append(s.puts, name)
+	s.endpoints[name] = addr
+	return nil
+}
+
+func (s *fakeEndpointStore) Remove(_ context.Context, name string) error {
+	s.removes = append(s.removes, name)
+	delete(s.endpoints, name)
+	return nil
+}
+
 // meshLog records each step of a run as "machine:step".
 type meshLog struct {
 	steps  []string
@@ -133,6 +156,7 @@ func newTestMeshRun(t *testing.T, store *fakeMeshStore, log *meshLog, apply bool
 	return &meshRun{
 		inventory: meshInventoryOf(t, meshNodeSet, meshServers()...),
 		store:     store,
+		endpoints: &fakeEndpointStore{endpoints: map[string]netip.Addr{}},
 		host:      log.host,
 		runStages: log.runStages,
 		publicKey: log.publicKey,
@@ -151,8 +175,8 @@ func TestMeshSortRefuses(t *testing.T) {
   ts1: {provider: self-hosted, reliability: best-effort, reach: nat, meshSubnet: 10.101.1.0/24}
   ovh1: {provider: ovhcloud, reliability: high, reach: public, meshSubnet: 10.101.2.0/24}
 machines:
-  box1: {site: ts1, provisioner: byo, meshAddress: 10.101.1.1}
-  vps1: {site: ovh1, provisioner: byo, meshAddress: 10.101.2.1}
+  box1: {site: ts1, provisioner: manual, meshAddress: 10.101.1.1}
+  vps1: {site: ovh1, provisioner: manual, meshAddress: 10.101.2.1}
   k8swk1: {site: hel1, provisioner: hcloud, meshAddress: 10.101.0.11}
   k8swk9: {site: hel1, provisioner: hcloud, meshAddress: 10.101.0.19}
   k8swk2: {site: hel1, provisioner: hcloud, meshAddress: 10.101.0.12}
@@ -164,14 +188,13 @@ machines:
 	for _, h := range ready {
 		names = append(names, h.machine.Name)
 	}
-	if !slices.Equal(names, []string{"box1", "k8swk1"}) {
-		t.Errorf("ready %v, want box1 and k8swk1", names)
+	if !slices.Equal(names, []string{"box1", "k8swk1", "vps1"}) {
+		t.Errorf("ready %v, want box1, k8swk1 and vps1: a manual machine stands on any site", names)
 	}
-	if ready[0].server != nil {
-		t.Error("a byo machine got a Hetzner server")
+	if ready[0].server != nil || ready[2].server != nil {
+		t.Error("a manual machine got a Hetzner server")
 	}
 	for name, want := range map[string]string{
-		"vps1":   "byo machine vps1 stands on site ovh1, whose reach is public",
 		"k8swk9": "neither k8s-cp nor in the Worker set",
 		"k8swk2": "has no Hetzner server",
 	} {
@@ -181,10 +204,10 @@ machines:
 	}
 }
 
-// A byo machine cannot take the name of a Hetzner server.
-func TestMeshSortRefusesAByoMachineWithAWorkersName(t *testing.T) {
+// A manual machine cannot take the name of a Hetzner server.
+func TestMeshSortRefusesAManualMachineWithAWorkersName(t *testing.T) {
 	src := strings.Replace(meshNodeSet, "  k8swk2: {site: hel1, provisioner: hcloud, meshAddress: 10.101.0.12}\n",
-		"  k8swk2: {site: ts1, provisioner: byo, meshAddress: 10.101.1.2}\n", 1)
+		"  k8swk2: {site: ts1, provisioner: manual, meshAddress: 10.101.1.2}\n", 1)
 	_, refused := meshInventoryOf(t, src, meshServers()...).sort()
 	if err := refused["k8swk2"]; err == nil || !strings.Contains(err.Error(), "k8s-cp or the Worker set holds that name") {
 		t.Fatalf("got %v", err)
@@ -202,7 +225,7 @@ func TestMeshSortRefusesAnotherLocation(t *testing.T) {
 
 func TestMeshMembersJoinTheThreeSources(t *testing.T) {
 	ready, _ := meshInventoryOf(t, meshNodeSet, meshServers()...).sort()
-	members, err := meshMembers(ready, map[string]meshstore.Entry{"k8swk1": joinedEntry("k8swk1", "10.101.0.11")})
+	members, err := meshMembers(ready, map[string]meshstore.Entry{"k8swk1": joinedEntry("k8swk1", "10.101.0.11")}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +250,7 @@ func TestMeshMembersRefuseABadServer(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			machine := nodeset.Machine{Name: "k8swk1", Address: netip.MustParseAddr("10.101.0.11")}
-			if _, err := meshMembers([]meshHost{{machine: machine, server: s}}, entries); err == nil {
+			if _, err := meshMembers([]meshHost{{machine: machine, server: s}}, entries, nil); err == nil {
 				t.Error("a server with no usable address passed")
 			}
 		})
@@ -391,14 +414,11 @@ func TestMeshRunApplyFailsOnAMissingKey(t *testing.T) {
 	}
 }
 
-// meshWithOutsider adds a machine kluster cannot build: a byo machine on a
-// public site.
+// meshWithOutsider adds a machine kluster cannot build: a Hetzner machine
+// that neither the Control Plane nor the Worker set holds.
 func meshWithOutsider(t *testing.T, r *meshRun) {
 	t.Helper()
-	src := strings.Replace(meshNodeSet, "machines:\n",
-		"  ovh1: {provider: ovhcloud, reliability: high, reach: public, meshSubnet: 10.101.2.0/24}\nmachines:\n", 1) +
-		"  vps1: {site: ovh1, provisioner: byo, meshAddress: 10.101.2.1}\n"
-	r.inventory = meshInventoryOf(t, src, meshServers()...)
+	r.inventory = meshInventoryOf(t, meshNodeSet+"  k8swk9: {site: hel1, provisioner: hcloud, meshAddress: 10.101.0.19}\n", meshServers()...)
 }
 
 func TestMeshRunOverTheWholeMeshFailsOnARefusedMachine(t *testing.T) {
@@ -411,7 +431,7 @@ func TestMeshRunOverTheWholeMeshFailsOnARefusedMachine(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "1 machine(s) refused") {
 		t.Fatalf("err = %v", err)
 	}
-	if !strings.Contains(out.String(), "refused: byo machine vps1") {
+	if !strings.Contains(out.String(), "refused: mesh machine k8swk9") {
 		t.Errorf("output:\n%s", out.String())
 	}
 	if !slices.Contains(log.steps, "k8swk1:wireguard-mesh") {
@@ -433,8 +453,8 @@ func TestMeshRunNamedRefusedMachineFails(t *testing.T) {
 	store := &fakeMeshStore{entries: map[string]meshstore.Entry{}}
 	r := newTestMeshRun(t, store, &meshLog{}, true, io.Discard)
 	meshWithOutsider(t, r)
-	err := r.run(context.Background(), "vps1")
-	if err == nil || !strings.Contains(err.Error(), "whose reach is public") {
+	err := r.run(context.Background(), "k8swk9")
+	if err == nil || !strings.Contains(err.Error(), "neither k8s-cp nor in the Worker set") {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -484,9 +504,9 @@ func TestMeshJoinStagesCheckBeforeTheKey(t *testing.T) {
 	}
 }
 
-// A byo machine behind NAT joins like any other, with the LAN check on its
+// A manual machine behind NAT joins like any other, with the LAN check on its
 // every interface, and every joined machine gets the new peer.
-func TestMeshRunJoinsAByoMachine(t *testing.T) {
+func TestMeshRunJoinsAManualMachine(t *testing.T) {
 	machineKeys["box1"] = meshKeyOf(9)
 	t.Cleanup(func() { delete(machineKeys, "box1") })
 	store := &fakeMeshStore{entries: map[string]meshstore.Entry{
@@ -496,7 +516,7 @@ func TestMeshRunJoinsAByoMachine(t *testing.T) {
 	}}
 	log := &meshLog{}
 	r := newTestMeshRun(t, store, log, true, io.Discard)
-	r.inventory = meshInventoryOf(t, meshNodeSet+"  box1: {site: ts1, provisioner: byo, meshAddress: 10.101.1.1}\n", meshServers()...)
+	r.inventory = meshInventoryOf(t, meshNodeSet+"  box1: {site: ts1, provisioner: manual, meshAddress: 10.101.1.1}\n", meshServers()...)
 	var checks []stages.MeshJoinCheck
 	configs := map[string]mesh.Config{}
 	r.runStages = func(ctx context.Context, s []stage.Stage, h *stage.Host) error {
@@ -532,5 +552,94 @@ func TestMeshRunJoinsAByoMachine(t *testing.T) {
 	i := slices.IndexFunc(cp.Peers, func(p mesh.Peer) bool { return p.Name == "box1" })
 	if i < 0 || cp.Peers[i].Endpoint.IsValid() {
 		t.Errorf("k8s-cp's peer for box1: %+v, want one without an endpoint", cp.Peers)
+	}
+}
+
+// publicManualSet adds a site with a public address and a manual machine on it.
+const publicManualSet = `sites:
+  hel1: {provider: hcloud, reliability: high, reach: public, meshSubnet: 10.101.0.0/24}
+  de1: {provider: ovhcloud, reliability: high, reach: public, meshSubnet: 10.101.2.0/24}
+machines:
+  k8s-cp: {site: hel1, provisioner: hcloud, meshAddress: 10.101.0.1}
+  k8swk1: {site: hel1, provisioner: hcloud, meshAddress: 10.101.0.11}
+  k8swk2: {site: hel1, provisioner: hcloud, meshAddress: 10.101.0.12}
+  de1-wk1: {site: de1, provisioner: manual, meshAddress: 10.101.2.1}
+`
+
+// A manual machine on a public site listens, and every peer dials it at the
+// endpoint the store holds; no side needs a keepalive.
+func TestMeshRunJoinsAPublicManualMachine(t *testing.T) {
+	machineKeys["de1-wk1"] = meshKeyOf(8)
+	t.Cleanup(func() { delete(machineKeys, "de1-wk1") })
+	store := &fakeMeshStore{entries: map[string]meshstore.Entry{
+		"k8s-cp": joinedEntry("k8s-cp", "10.101.0.1"),
+		"k8swk1": joinedEntry("k8swk1", "10.101.0.11"),
+		"k8swk2": joinedEntry("k8swk2", "10.101.0.12"),
+	}}
+	log := &meshLog{}
+	r := newTestMeshRun(t, store, log, true, io.Discard)
+	r.inventory = meshInventoryOf(t, publicManualSet, meshServers()...)
+	endpoint := netip.MustParseAddr("198.51.100.7")
+	r.endpoints = &fakeEndpointStore{endpoints: map[string]netip.Addr{"de1-wk1": endpoint}}
+	configs := map[string]mesh.Config{}
+	r.runStages = func(ctx context.Context, s []stage.Stage, h *stage.Host) error {
+		for _, st := range s {
+			if v, ok := st.(stages.WireGuardMesh); ok {
+				configs[h.Name] = v.Config
+			}
+		}
+		return log.runStages(ctx, s, h)
+	}
+	if err := r.run(context.Background(), "de1-wk1"); err != nil {
+		t.Fatal(err)
+	}
+	vps := configs["de1-wk1"]
+	if len(vps.Peers) != 3 || vps.ListenPort != mesh.Port {
+		t.Fatalf("de1-wk1's config %+v, want 3 peers and the mesh port", vps)
+	}
+	for _, p := range vps.Peers {
+		if !p.Endpoint.IsValid() || p.Keepalive != 0 {
+			t.Errorf("de1-wk1's peer %s has endpoint %v keepalive %d: two public machines dial each other", p.Name, p.Endpoint, p.Keepalive)
+		}
+	}
+	for _, name := range []string{"k8s-cp", "k8swk1", "k8swk2"} {
+		peers := configs[name].Peers
+		i := slices.IndexFunc(peers, func(p mesh.Peer) bool { return p.Name == "de1-wk1" })
+		if i < 0 || peers[i].Endpoint != netip.AddrPortFrom(endpoint, mesh.Port) || peers[i].Keepalive != 0 {
+			t.Errorf("%s's peer for de1-wk1: %+v, want the endpoint %s:%d", name, peers, endpoint, mesh.Port)
+		}
+	}
+}
+
+// Without its endpoint, no machine gets a config: its peers could not dial it.
+func TestMeshRunRefusesAPublicManualMachineWithoutEndpoint(t *testing.T) {
+	machineKeys["de1-wk1"] = meshKeyOf(8)
+	t.Cleanup(func() { delete(machineKeys, "de1-wk1") })
+	store := &fakeMeshStore{entries: map[string]meshstore.Entry{}}
+	log := &meshLog{}
+	r := newTestMeshRun(t, store, log, true, io.Discard)
+	r.inventory = meshInventoryOf(t, publicManualSet, meshServers()...)
+	err := r.run(context.Background(), "")
+	if err == nil || !strings.Contains(err.Error(), "kluster node add de1-wk1 --endpoint <its public address>") {
+		t.Fatalf("got %v", err)
+	}
+	for _, s := range log.steps {
+		if strings.HasSuffix(s, ":wireguard-mesh") {
+			t.Errorf("%s ran without the endpoint", s)
+		}
+	}
+}
+
+// An endpoint the Node set does not allow stops the run before any join.
+func TestMeshRunRefusesAnEndpointTheNodeSetDoesNotAllow(t *testing.T) {
+	log := &meshLog{}
+	r := newTestMeshRun(t, &fakeMeshStore{entries: map[string]meshstore.Entry{}}, log, true, io.Discard)
+	r.endpoints = &fakeEndpointStore{endpoints: map[string]netip.Addr{"k8swk1": netip.MustParseAddr("198.51.100.7")}}
+	err := r.run(context.Background(), "")
+	if err == nil || !strings.Contains(err.Error(), "k8swk1 has provisioner hcloud") {
+		t.Fatalf("got %v", err)
+	}
+	if len(log.steps) != 0 {
+		t.Errorf("steps ran: %v", log.steps)
 	}
 }

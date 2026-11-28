@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
@@ -16,7 +17,7 @@ import (
 	"github.com/stevetosak/hetzner-cloud-infra/tools/kluster/internal/stage"
 )
 
-// removalLog records each step of a byo removal or rebuild as "where:step".
+// removalLog records each step of a manual removal or rebuild as "where:step".
 type removalLog struct {
 	steps      []string
 	fail       string // the step that fails
@@ -61,16 +62,29 @@ func (s logStore) Remove(ctx context.Context, name string) error {
 	return s.fakeMeshStore.Remove(ctx, name)
 }
 
-func newTestRemoval(t *testing.T, l *removalLog, apply, unreachable bool) (*byoRemoval, *bytes.Buffer) {
+// logEndpoints is an endpoint store that writes into the log.
+type logEndpoints struct {
+	*fakeEndpointStore
+	log *removalLog
+}
+
+func (s logEndpoints) Remove(ctx context.Context, name string) error {
+	if err := s.log.step("endpoints:remove " + name); err != nil {
+		return err
+	}
+	return s.fakeEndpointStore.Remove(ctx, name)
+}
+
+func newTestRemoval(t *testing.T, l *removalLog, apply, unreachable bool) (*manualRemoval, *bytes.Buffer) {
 	t.Helper()
-	set := parseMeshSet(t, byoNodeSet)
+	set := parseMeshSet(t, manualNodeSet)
 	m, _ := set.Mesh().Machine("tswk1")
 	updated, err := set.WithoutMachine("tswk1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	out := &bytes.Buffer{}
-	return &byoRemoval{
+	return &manualRemoval{
 		out: out, apply: apply, set: set, m: m, updated: updated,
 		cp: &stage.Host{Name: "k8s-cp"}, cpName: "k8s-cp", unreachable: unreachable,
 		runStages: l.runStages,
@@ -79,6 +93,7 @@ func newTestRemoval(t *testing.T, l *removalLog, apply, unreachable bool) (*byoR
 		machine:   l.machine,
 		waitGone:  func(context.Context) error { return l.step("wait-gone") },
 		store:     logStore{&fakeMeshStore{entries: map[string]meshstore.Entry{}}, l},
+		endpoints: logEndpoints{&fakeEndpointStore{endpoints: map[string]netip.Addr{}}, l},
 		writeSet: func(b []byte) (*nodeset.Set, error) {
 			if err := l.step("node-set:write"); err != nil {
 				return nil, err
@@ -95,17 +110,17 @@ func newTestRemoval(t *testing.T, l *removalLog, apply, unreachable bool) (*byoR
 	}, out
 }
 
-var forgetSteps = []string{"store:remove tswk1", "node-set:write", "pin:drop 10.101.1.1", "mesh:converge"}
+var forgetSteps = []string{"store:remove tswk1", "endpoints:remove tswk1", "node-set:write", "pin:drop 10.101.1.1", "mesh:converge"}
 
 // The Node goes before the machine is reset, the machine leaves before its
 // records go, and the mesh converges last, without it.
-func TestByoRemovalOrder(t *testing.T) {
+func TestManualRemovalOrder(t *testing.T) {
 	l := &removalLog{}
 	r, out := newTestRemoval(t, l, true, false)
 	if err := r.run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	want := slices.Concat([]string{"gates", "k8s-cp:drain", "k8s-cp:delete-node", "tswk1:byo-reset", "tswk1:byo-leave", "tswk1:logout", "wait-gone"}, forgetSteps)
+	want := slices.Concat([]string{"gates", "k8s-cp:drain", "k8s-cp:delete-node", "tswk1:manual-reset", "tswk1:manual-leave", "tswk1:logout", "wait-gone"}, forgetSteps)
 	if !slices.Equal(l.steps, want) {
 		t.Errorf("steps\n%v\nwant\n%v", l.steps, want)
 	}
@@ -116,7 +131,7 @@ func TestByoRemovalOrder(t *testing.T) {
 
 // A failed gate, or a machine kluster cannot reach, stops the run before any
 // change; the second names --unreachable.
-func TestByoRemovalStopsBeforeAnyChange(t *testing.T) {
+func TestManualRemovalStopsBeforeAnyChange(t *testing.T) {
 	for name, c := range map[string]struct {
 		l    *removalLog
 		want string
@@ -132,7 +147,7 @@ func TestByoRemovalStopsBeforeAnyChange(t *testing.T) {
 				t.Fatalf("got %v, want %q", err, c.want)
 			}
 			for _, s := range c.l.steps {
-				if slices.Contains(forgetSteps, s) || strings.HasPrefix(s, "tswk1:byo") || s == "k8s-cp:delete-node" {
+				if slices.Contains(forgetSteps, s) || strings.HasPrefix(s, "tswk1:manual") || s == "k8s-cp:delete-node" {
 					t.Errorf("%s ran after the stop: %v", s, c.l.steps)
 				}
 			}
@@ -142,7 +157,7 @@ func TestByoRemovalStopsBeforeAnyChange(t *testing.T) {
 
 // --unreachable deletes the Node without a drain and without the machine,
 // and refuses a Node that is Ready.
-func TestByoRemovalUnreachable(t *testing.T) {
+func TestManualRemovalUnreachable(t *testing.T) {
 	notReady := []kube.Node{{Name: "k8swk1", Ready: true}, {Name: "tswk1"}}
 	l := &removalLog{nodes: notReady, machineErr: errors.New("must not dial")}
 	r, _ := newTestRemoval(t, l, true, true)
@@ -165,24 +180,24 @@ func TestByoRemovalUnreachable(t *testing.T) {
 }
 
 // Plan Mode runs the Stages, which only print, and changes no record.
-func TestByoRemovalPlanModeKeepsTheRecords(t *testing.T) {
+func TestManualRemovalPlanModeKeepsTheRecords(t *testing.T) {
 	l := &removalLog{}
 	r, out := newTestRemoval(t, l, false, false)
 	if err := r.run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"gates", "k8s-cp:drain", "k8s-cp:delete-node", "tswk1:byo-reset", "tswk1:byo-leave", "tswk1:logout"}
+	want := []string{"gates", "k8s-cp:drain", "k8s-cp:delete-node", "tswk1:manual-reset", "tswk1:manual-leave", "tswk1:logout"}
 	if !slices.Equal(l.steps, want) {
 		t.Errorf("steps\n%v\nwant\n%v", l.steps, want)
 	}
-	if !strings.Contains(out.String(), "-  tswk1: {site: ts1, provisioner: byo, meshAddress: 10.101.1.1}") {
+	if !strings.Contains(out.String(), "-  tswk1: {site: ts1, provisioner: manual, meshAddress: 10.101.1.1}") {
 		t.Errorf("the Node set diff is not shown:\n%s", out)
 	}
 }
 
 // A mesh that fails to converge leaves the records written and names the
 // command that finishes it.
-func TestByoRemovalConvergeFailureNamesNodeMesh(t *testing.T) {
+func TestManualRemovalConvergeFailureNamesNodeMesh(t *testing.T) {
 	l := &removalLog{fail: "mesh:converge"}
 	r, _ := newTestRemoval(t, l, true, false)
 	err := r.run(context.Background())
@@ -194,16 +209,16 @@ func TestByoRemovalConvergeFailureNamesNodeMesh(t *testing.T) {
 	}
 }
 
-func TestRemoveFlagsBelongToByo(t *testing.T) {
+func TestRemoveFlagsBelongToManual(t *testing.T) {
 	if err := (removeFlags{unreachable: true}).check(nodeset.ProvisionerHcloud); err == nil || !strings.Contains(err.Error(), "--unreachable: not a flag of provisioner hcloud") {
 		t.Fatalf("got %v", err)
 	}
-	for _, kind := range []string{nodeset.ProvisionerHcloud, nodeset.ProvisionerByo} {
+	for _, kind := range []string{nodeset.ProvisionerHcloud, nodeset.ProvisionerManual} {
 		if err := (removeFlags{}).check(kind); err != nil {
 			t.Error(err)
 		}
 	}
-	if err := (removeFlags{unreachable: true}).check(nodeset.ProvisionerByo); err != nil {
+	if err := (removeFlags{unreachable: true}).check(nodeset.ProvisionerManual); err != nil {
 		t.Error(err)
 	}
 }
@@ -235,8 +250,8 @@ func TestWaitGone(t *testing.T) {
 	}
 }
 
-func newTestRebuild(l *removalLog, apply bool) *byoRebuild {
-	return &byoRebuild{
+func newTestRebuild(l *removalLog, apply bool) *manualRebuild {
+	return &manualRebuild{
 		apply:     apply,
 		m:         nodeset.Machine{Name: "tswk1"},
 		cp:        &stage.Host{Name: "k8s-cp"},
@@ -254,15 +269,15 @@ func newTestRebuild(l *removalLog, apply bool) *byoRebuild {
 	}
 }
 
-// node replace of a byo machine: every check first, the Node out, the
+// node replace of a manual machine: every check first, the Node out, the
 // machine reset, its session closed, then the build. The mesh and the site
 // firewall stay.
-func TestByoRebuildOrder(t *testing.T) {
+func TestManualRebuildOrder(t *testing.T) {
 	l := &removalLog{}
 	if err := newTestRebuild(l, true).run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"preflight", "gates", "k8s-cp:drain", "k8s-cp:delete-node", "tswk1:byo-reset", "tswk1:logout", "build"}
+	want := []string{"preflight", "gates", "k8s-cp:drain", "k8s-cp:delete-node", "tswk1:manual-reset", "tswk1:logout", "build"}
 	if !slices.Equal(l.steps, want) {
 		t.Errorf("steps\n%v\nwant\n%v", l.steps, want)
 	}
@@ -276,7 +291,7 @@ func TestByoRebuildOrder(t *testing.T) {
 	}
 }
 
-func TestByoRebuildStopsBeforeAnyChange(t *testing.T) {
+func TestManualRebuildStopsBeforeAnyChange(t *testing.T) {
 	for name, c := range map[string]struct {
 		l    *removalLog
 		want string
@@ -298,8 +313,8 @@ func TestByoRebuildStopsBeforeAnyChange(t *testing.T) {
 }
 
 // A failed reset closes the session and builds nothing.
-func TestByoRebuildStopsAfterAFailedReset(t *testing.T) {
-	l := &removalLog{fail: "tswk1:byo-reset"}
+func TestManualRebuildStopsAfterAFailedReset(t *testing.T) {
+	l := &removalLog{fail: "tswk1:manual-reset"}
 	if err := newTestRebuild(l, true).run(context.Background()); err == nil {
 		t.Fatal("no error")
 	}

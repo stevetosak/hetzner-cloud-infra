@@ -47,8 +47,8 @@ func (m NewMachine) line(indent string) string {
 // machinesComment heads a machines section that kluster writes into a file
 // that had none.
 const machinesComment = `# Every machine of the mesh: its site, what provisions it (hcloud: the
-# Control Plane and the Worker set; byo: a machine the operator installed) and
-# its address on wg-mesh. ` + "`kluster node add`" + ` writes a byo entry on its first run.`
+# Control Plane and the Worker set; manual: a machine the operator installed) and
+# its address on wg-mesh. ` + "`kluster node add`" + ` writes a manual entry on its first run.`
 
 // WithMachine is the file with one more machine. Only lines are added, so
 // every comment and every other line stays as it is; the result is parsed
