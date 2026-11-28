@@ -1,1 +1,27 @@
-{}
+{
+  "k8s-cp": {
+    "site": "hel1",
+    "address": "10.101.0.1",
+    "publicKey": "+BtM9f/4zwW6f1CT/+5zKzYACWrfigJqu50B/ywLHUg="
+  },
+  "k8swk1": {
+    "site": "hel1",
+    "address": "10.101.0.11",
+    "publicKey": "4uLsjVgPt5KJg++M17C0WwxtMLcb1yMvN5E/oklkWxU="
+  },
+  "k8swk2": {
+    "site": "hel1",
+    "address": "10.101.0.12",
+    "publicKey": "bh2Ugd+OxGjPnyJLXP0AnDHsecfzyBm3eSJGUviaG3I="
+  },
+  "k8swk3": {
+    "site": "hel1",
+    "address": "10.101.0.13",
+    "publicKey": "0ZdDs1PLowjVOGmssCGXexmp6xpeqHh+4yjsrBUsw00="
+  },
+  "ts1-wk1": {
+    "site": "ts1",
+    "address": "10.101.1.1",
+    "publicKey": "zb1cOXcB8g24EomfwJbW9lW5ID/bagrjemr/BURBGnQ="
+  }
+}
