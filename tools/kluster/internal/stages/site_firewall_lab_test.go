@@ -169,19 +169,19 @@ func (l firewallLab) pings(ns, addr string) bool {
 // the Control Plane and one pod, then loads the rules.
 func TestSiteFirewallLab(t *testing.T) {
 	l := firewallLab{t: t}
-	l.namespaces("byo", "lan", "cp", "pod")
+	l.namespaces("manual", "lan", "cp", "pod")
 	// The LAN's router also stands for the internet at 198.51.100.1.
-	l.link("byo", "eth0", "192.168.1.10/24", "lan", "eth0", "192.168.1.1/24")
+	l.link("manual", "eth0", "192.168.1.10/24", "lan", "eth0", "192.168.1.1/24")
 	l.must("lan", "ip", "address", "add", "198.51.100.1/32", "dev", "lo")
 	l.must("lan", "ip", "route", "add", "10.244.5.0/24", "via", "192.168.1.10")
-	l.must("byo", "ip", "route", "add", "default", "via", "192.168.1.1")
+	l.must("manual", "ip", "route", "add", "default", "via", "192.168.1.1")
 	// The mesh link stands for wg-mesh: only its name matters to the rules.
-	l.link("byo", "wg-mesh", "10.101.1.1/16", "cp", "eth0", "10.101.0.1/16")
+	l.link("manual", "wg-mesh", "10.101.1.1/16", "cp", "eth0", "10.101.0.1/16")
 	l.must("cp", "ip", "route", "add", "10.244.5.0/24", "via", "10.101.1.1")
-	l.link("byo", "cni0", "10.244.5.1/24", "pod", "eth0", "10.244.5.2/24")
+	l.link("manual", "cni0", "10.244.5.1/24", "pod", "eth0", "10.244.5.2/24")
 	l.must("pod", "ip", "route", "add", "default", "via", "10.244.5.1")
-	l.must("byo", "sysctl", "-qw", "net.ipv4.ip_forward=1")
-	l.listen("byo", 22)
+	l.must("manual", "sysctl", "-qw", "net.ipv4.ip_forward=1")
+	l.listen("manual", 22)
 	l.listen("lan", 8080)
 
 	// Without the rules everything passes, so each refusal below is theirs.
@@ -190,7 +190,7 @@ func TestSiteFirewallLab(t *testing.T) {
 	}
 
 	f := stages.SiteFirewall{}
-	l.load("byo", f)
+	l.load("manual", f)
 
 	for _, c := range []struct {
 		what string
@@ -201,7 +201,7 @@ func TestSiteFirewallLab(t *testing.T) {
 		{"SSH over the mesh", l.connects("cp", "10.101.1.1", 22), true},
 		{"SSH from a pod", l.connects("pod", "10.244.5.1", 22), true},
 		{"a ping from the LAN", l.pings("lan", "192.168.1.10"), true},
-		{"a connection out to the LAN", l.connects("byo", "192.168.1.1", 8080), true},
+		{"a connection out to the LAN", l.connects("manual", "192.168.1.1", 8080), true},
 		{"a pod to the LAN", l.pings("pod", "192.168.1.1"), false},
 		{"a pod to a LAN service", l.connects("pod", "192.168.1.1", 8080), false},
 		{"a pod to the internet", l.pings("pod", "198.51.100.1"), true},
@@ -213,7 +213,7 @@ func TestSiteFirewallLab(t *testing.T) {
 	}
 
 	// The Probe reads the loaded table's comment; nft must print it so.
-	out, err := l.run("byo", "nft", "list", "table", "inet", "kluster_site")
+	out, err := l.run("manual", "nft", "list", "table", "inet", "kluster_site")
 	if err != nil {
 		t.Fatal(err)
 	}

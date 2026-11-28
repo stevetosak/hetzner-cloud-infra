@@ -94,7 +94,7 @@ type Cordon struct {
 }
 
 func (Cordon) Name() string    { return "cordon" }
-func (Cordon) Runbook() string { return byoOutRunbook }
+func (Cordon) Runbook() string { return manualOutRunbook }
 
 func (c Cordon) Probe(ctx context.Context, h *stage.Host) (stage.Status, error) {
 	n, err := findNode(ctx, h, c.Node)

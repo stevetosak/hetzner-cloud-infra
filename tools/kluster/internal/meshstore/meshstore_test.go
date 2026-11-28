@@ -180,7 +180,7 @@ sites:
   ts1: {provider: self-hosted, reliability: best-effort, reach: nat, meshSubnet: 10.101.1.0/24}
 machines:
   wk1: {site: hel1, provisioner: hcloud, meshAddress: 10.101.0.11}
-  box1: {site: ts1, provisioner: byo, meshAddress: 10.101.1.1}
+  box1: {site: ts1, provisioner: manual, meshAddress: 10.101.1.1}
 `))
 	if err != nil {
 		t.Fatal(err)

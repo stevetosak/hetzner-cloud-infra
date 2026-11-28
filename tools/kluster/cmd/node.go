@@ -29,7 +29,7 @@ var nodeCmd = &cobra.Command{
 
 var nodeListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "The Worker set and the byo machines, the Hetzner servers and the Nodes side by side, drift marked",
+	Short: "The Worker set and the manual machines, the Hetzner servers and the Nodes side by side, drift marked",
 	Long: "Read-only. The Nodes are read with kubectl on the Control Plane; PROFILE is the site label a " +
 		"Node carries, and drift marks a profile that differs from its site in the Node set file. In a rehearsal that needs " +
 		"bootstrap SSH on the Control Plane firewall; node list never opens it, so with it closed the " +
@@ -65,7 +65,7 @@ func nodeList(ctx context.Context, a *app) error {
 		NodesRead:    nodesErr == nil,
 		ControlPlane: a.cfg.ControlPlane.Name,
 		Site:         nodeSet.Hcloud(),
-		Byo:          byoMachines(nodeSet),
+		Manual:       manualMachines(nodeSet),
 	}
 	rows := nodelist.Compare(in)
 	fmt.Fprintf(a.out, "Worker set: %s\n", path)
@@ -169,15 +169,15 @@ func (a *app) dialPinned(ctx context.Context, name, addr, user string, sudo bool
 	return &stage.Host{Name: name, Addr: addr, Exec: c}, func() { _ = c.Close() }, nil
 }
 
-// byoMachines are the Node set's machines of provisioner byo.
-func byoMachines(set *nodeset.Set) []nodeset.Machine {
-	var byo []nodeset.Machine
+// manualMachines are the Node set's machines of provisioner manual.
+func manualMachines(set *nodeset.Set) []nodeset.Machine {
+	var manual []nodeset.Machine
 	if m := set.Mesh(); m != nil {
 		for _, machine := range m.Machines {
-			if machine.Provisioner == nodeset.ProvisionerByo {
-				byo = append(byo, machine)
+			if machine.Provisioner == nodeset.ProvisionerManual {
+				manual = append(manual, machine)
 			}
 		}
 	}
-	return byo
+	return manual
 }

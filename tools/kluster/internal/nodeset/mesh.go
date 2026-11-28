@@ -21,12 +21,12 @@ const (
 	// ProvisionerHcloud creates a Hetzner server with Terraform. Its machines
 	// are the Control Plane and the Worker set, on the hcloud site.
 	ProvisionerHcloud = "hcloud"
-	// ProvisionerByo takes a machine the operator has installed: bring your
+	// ProvisionerManual takes a machine the operator has installed: bring your
 	// own.
-	ProvisionerByo = "byo"
+	ProvisionerManual = "manual"
 )
 
-var provisioners = []string{ProvisionerHcloud, ProvisionerByo}
+var provisioners = []string{ProvisionerHcloud, ProvisionerManual}
 
 // Machine is one machine of the Node set: where it stands, what provisions
 // it, and its address on the mesh. Every machine of the set is a member of

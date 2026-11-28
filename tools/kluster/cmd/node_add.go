@@ -33,10 +33,10 @@ import (
 type addFlags struct {
 	provisioner string
 	serverType  string // hcloud
-	site        string // byo, first run
-	bootstrap   string // byo, second run
-	hostKey     string // byo, second run
-	endpoint    string // byo on a public site, second run
+	site        string // manual, first run
+	bootstrap   string // manual, second run
+	hostKey     string // manual, second run
+	endpoint    string // manual on a public site, second run
 }
 
 var nodeAddFlags addFlags
@@ -48,7 +48,7 @@ func (f addFlags) check(kind string) error {
 	if kind != nodeset.ProvisionerHcloud && f.serverType != "" {
 		wrong = append(wrong, "--server-type")
 	}
-	if kind != nodeset.ProvisionerByo {
+	if kind != nodeset.ProvisionerManual {
 		for flag, v := range map[string]string{"--site": f.site, "--bootstrap": f.bootstrap, "--host-key": f.hostKey, "--endpoint": f.endpoint} {
 			if v != "" {
 				wrong = append(wrong, flag)
@@ -66,29 +66,29 @@ func init() {
 	nodeCmd.AddCommand(nodeAddCmd)
 	fl := nodeAddCmd.Flags()
 	fl.StringVar(&nodeAddFlags.provisioner, "provisioner", "",
-		"what makes a new machine: hcloud (a Hetzner server in the Worker set, the default) or byo (a machine you installed); a declared machine keeps the Node set's")
+		"what makes a new machine: hcloud (a Hetzner server in the Worker set, the default) or manual (a machine kluster does not create: your own hardware or a rented server, set up by hand); a declared machine keeps the Node set's")
 	fl.StringVar(&nodeAddFlags.serverType, "server-type", "",
 		"hcloud: the new Worker's Hetzner server type (default: workers.serverType in kluster.yaml); it goes into the Worker set on the first run")
 	fl.StringVar(&nodeAddFlags.site, "site", "",
-		"byo, first run: the Node set site the new machine stands on")
+		"manual, first run: the Node set site the new machine stands on")
 	fl.StringVar(&nodeAddFlags.bootstrap, "bootstrap", "",
-		"byo, second run: the address kluster logs in at the first time (the machine's own, read on its console)")
+		"manual, second run: the address kluster logs in at the first time (the machine's own, read on its console)")
 	fl.StringVar(&nodeAddFlags.hostKey, "host-key", "",
-		"byo, second run: the SHA256 fingerprint of /etc/ssh/ssh_host_ed25519_key.pub, read on the machine's console with ssh-keygen -lf")
+		"manual, second run: the SHA256 fingerprint of /etc/ssh/ssh_host_ed25519_key.pub, read on the machine's console with ssh-keygen -lf")
 	fl.StringVar(&nodeAddFlags.endpoint, "endpoint", "",
-		"byo on a public site: the public IPv4 address the mesh dials the machine at (default: --bootstrap, when that is public); a later run with it moves the address")
+		"manual on a public site: the public IPv4 address the mesh dials the machine at (default: --bootstrap, when that is public); a later run with it moves the address")
 }
 
 var nodeAddCmd = &cobra.Command{
 	Use:   "add <name>",
 	Short: "Add one Worker: declare it, then build and join it (docs/runbook/workers.md)",
-	Long: "Run twice, whatever the provisioner. --provisioner byo takes a machine you installed: the first run " +
+	Long: "Run twice, whatever the provisioner. --provisioner manual takes a machine kluster does not create, which you set up by hand: the first run " +
 		"(--site) writes its entry, with the next free mesh address, into the Node set's machines; commit it. The " +
 		"second run (--bootstrap, --host-key) logs in at its own address only with the host key fingerprint you " +
 		"read on its console, rotates the key, builds it, joins it to the mesh, pins its key at its mesh address " +
 		"and reaches it from then on through the Control Plane, joins it with the kubelet of a machine outside " +
 		"Hetzner, writes its profile and closes it with the site firewall " +
-		"(docs/runbook/workers.md#add-a-bring-your-own-machine). A machine on a public site is dialled by its " +
+		"(docs/runbook/workers.md#add-a-manual-machine). A machine on a public site is dialled by its " +
 		"peers at its endpoint, which the run writes to kube-system/mesh-endpoints: --endpoint, or --bootstrap " +
 		"when that is a public address. It refuses until every Node has joined the mesh " +
 		"and both Hetzner firewalls admit the mesh port. The rest describes the default, hcloud. " +

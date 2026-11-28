@@ -55,7 +55,7 @@ func TestProfileTargetsRefuses(t *testing.T) {
 		want    string
 	}{
 		{"unknown node", hetzner(&cloud.Server{Name: "k8swk1", Location: "hel1"}), profileNodes("k8swk1", "ts1-a"), "", 1,
-			"Node ts1-a is neither k8s-cp, in the Worker set nor a byo machine of the Node set"},
+			"Node ts1-a is neither k8s-cp, in the Worker set nor a manual machine of the Node set"},
 		{"no server", hetzner(), profileNodes("k8swk1"), "", 0, "Node k8swk1 has no Hetzner server"},
 		{"other location", hetzner(&cloud.Server{Name: "k8swk1", Location: "fsn1"}), profileNodes("k8swk1"), "", 0,
 			`k8swk1 stands in "fsn1", but the Node set's hcloud site is hel1`},
@@ -82,11 +82,11 @@ func TestProfileTargetsOnlyTheNamedNode(t *testing.T) {
 	}
 }
 
-// A byo machine's Node gets the profile of its own site.
-func TestProfileTargetsAByoMachine(t *testing.T) {
+// A manual machine's Node gets the profile of its own site.
+func TestProfileTargetsAManualMachine(t *testing.T) {
 	h := hetzner(&cloud.Server{Name: "k8swk1", Location: "hel1"})
 	ts1 := nodeset.Site{Name: "ts1", Provider: "self-hosted", Reliability: "best-effort", Reach: "nat"}
-	h.byo = []nodeset.Machine{{Name: "tswk1", Site: ts1, Provisioner: nodeset.ProvisionerByo}}
+	h.manual = []nodeset.Machine{{Name: "tswk1", Site: ts1, Provisioner: nodeset.ProvisionerManual}}
 	targets, problems := h.targets(profileNodes("k8swk1", "tswk1"), "")
 	if len(problems) > 0 || len(targets) != 2 || targets[1].Node != "tswk1" || targets[1].Site != ts1 {
 		t.Fatalf("targets %+v, problems %v", targets, problems)

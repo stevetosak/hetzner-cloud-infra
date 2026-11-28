@@ -221,7 +221,7 @@ func TestKubeletArgsOfAMachineOutsideHetzner(t *testing.T) {
 		ProviderID: "kluster://ts1/tswk1",
 		Taints:     []string{"tosak.net/reliability=best-effort:NoSchedule"},
 		Labels:     []string{"node.kubernetes.io/exclude-from-external-load-balancers=true"},
-		ResolvConf: ByoResolvConf,
+		ResolvConf: ManualResolvConf,
 	}.String()
 	want := "KUBELET_EXTRA_ARGS=--node-ip=10.101.1.1 --provider-id=kluster://ts1/tswk1 " +
 		"--register-with-taints=tosak.net/reliability=best-effort:NoSchedule " +
@@ -245,11 +245,11 @@ func TestBaseHostKeys(t *testing.T) {
 	if c := hetzner.keysCheck(); c.cmd != "cmp -s /root/.ssh/authorized_keys /home/tosak/.ssh/authorized_keys" {
 		t.Errorf("Hetzner check: %s", c.cmd)
 	}
-	byo := BaseHost{User: "tosak", KeepUserKeys: true}
-	if strings.Contains(byo.script(), "/root/.ssh") {
-		t.Errorf("the byo script touches root's keys:\n%s", byo.script())
+	manual := BaseHost{User: "tosak", KeepUserKeys: true}
+	if strings.Contains(manual.script(), "/root/.ssh") {
+		t.Errorf("the manual script touches root's keys:\n%s", manual.script())
 	}
-	if c := byo.keysCheck(); c.cmd != "[ -s /home/tosak/.ssh/authorized_keys ]" {
-		t.Errorf("byo check: %s", c.cmd)
+	if c := manual.keysCheck(); c.cmd != "[ -s /home/tosak/.ssh/authorized_keys ]" {
+		t.Errorf("manual check: %s", c.cmd)
 	}
 }

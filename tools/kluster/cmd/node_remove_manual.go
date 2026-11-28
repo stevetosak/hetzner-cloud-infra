@@ -21,31 +21,31 @@ import (
 
 // removeFlags are node remove's flags. Each belongs to one provisioner.
 type removeFlags struct {
-	unreachable bool // byo
+	unreachable bool // manual
 }
 
 var nodeRemoveFlags removeFlags
 
 // check refuses a flag of another provisioner than the machine's.
 func (f removeFlags) check(kind string) error {
-	if f.unreachable && kind != nodeset.ProvisionerByo {
+	if f.unreachable && kind != nodeset.ProvisionerManual {
 		return fmt.Errorf("--unreachable: not a flag of provisioner %s", kind)
 	}
 	return nil
 }
 
-// The wait for a leaving machine's wg-mesh to go down after byo-leave's
+// The wait for a leaving machine's wg-mesh to go down after manual-leave's
 // timer.
 const (
 	meshGoneTimeout = time.Minute
 	meshGonePoll    = 5 * time.Second
 )
 
-// byoRemove takes a byo machine out in one run
-// (docs/runbook/workers.md#take-a-bring-your-own-machine-out). It has no
+// manualRemove takes a manual machine out in one run
+// (docs/runbook/workers.md#take-a-manual-machine-out). It has no
 // server and no Terraform state, so nothing waits for a commit: kluster
 // writes the Node set last, and the operator commits it.
-func byoRemove(ctx context.Context, a *app, name string) error {
+func manualRemove(ctx context.Context, a *app, name string) error {
 	set, err := a.nodeSet()
 	if err != nil {
 		return err
@@ -64,7 +64,7 @@ func byoRemove(ctx context.Context, a *app, name string) error {
 			return err
 		}
 		defer closeCP()
-		r := a.newByoRemoval(set, m, updated, cp, nodeRemoveFlags.unreachable)
+		r := a.newManualRemoval(set, m, updated, cp, nodeRemoveFlags.unreachable)
 		if cp == nil {
 			return r.plan(ctx)
 		}
@@ -72,10 +72,10 @@ func byoRemove(ctx context.Context, a *app, name string) error {
 	})
 }
 
-// byoRemoval is one node remove of a byo machine. The functions are its
+// manualRemoval is one node remove of a manual machine. The functions are its
 // reach into the cluster, the machine and the files, so a test can follow
 // the order of its steps.
-type byoRemoval struct {
+type manualRemoval struct {
 	out         io.Writer
 	apply       bool
 	set         *nodeset.Set
@@ -97,9 +97,9 @@ type byoRemoval struct {
 	converge  func(ctx context.Context, set *nodeset.Set) error
 }
 
-func (a *app) newByoRemoval(set *nodeset.Set, m nodeset.Machine, updated []byte, cp *stage.Host, unreachable bool) *byoRemoval {
+func (a *app) newManualRemoval(set *nodeset.Set, m nodeset.Machine, updated []byte, cp *stage.Host, unreachable bool) *manualRemoval {
 	opts := stage.Options{Apply: a.mode.Apply, Out: a.out}
-	r := &byoRemoval{
+	r := &manualRemoval{
 		out: a.out, apply: a.mode.Apply, set: set, m: m, updated: updated, cp: cp,
 		cpName: a.cfg.ControlPlane.Name, unreachable: unreachable,
 		runStages: func(ctx context.Context, s []stage.Stage, h *stage.Host) error { return stage.Run(ctx, s, h, opts) },
@@ -129,8 +129,8 @@ func (a *app) newByoRemoval(set *nodeset.Set, m nodeset.Machine, updated []byte,
 
 // run takes the machine out: the gates, then the machine leaves (with
 // --unreachable only its Node goes), then its records.
-func (r *byoRemoval) run(ctx context.Context) error {
-	fmt.Fprintf(r.out, "%s declares byo machine %s (site %s, mesh address %s): node remove takes it out in one run\n",
+func (r *manualRemoval) run(ctx context.Context) error {
+	fmt.Fprintf(r.out, "%s declares manual machine %s (site %s, mesh address %s): node remove takes it out in one run\n",
 		r.set.Path, r.m.Name, r.m.Site.Name, r.m.Address)
 	if err := r.retirable(ctx); err != nil {
 		return err
@@ -148,7 +148,7 @@ func (r *byoRemoval) run(ctx context.Context) error {
 // leave drains and deletes the Node, then resets the machine and takes the
 // site firewall and wg-mesh off it, over the jump. The machine is reached
 // first, so a machine kluster cannot reach keeps its Node.
-func (r *byoRemoval) leave(ctx context.Context) error {
+func (r *manualRemoval) leave(ctx context.Context) error {
 	h, closeH, err := r.machine(ctx)
 	if err != nil {
 		return fmt.Errorf("%w\nnode remove has a machine it can log in to leave the cluster. --unreachable takes out a dead, powered-off or reinstalled one, "+
@@ -156,9 +156,9 @@ func (r *byoRemoval) leave(ctx context.Context) error {
 	}
 	err = r.runStages(ctx, nodeOutStages(r.m.Name), r.cp)
 	if err == nil {
-		err = r.runStages(ctx, []stage.Stage{stages.ByoReset{}, stages.ByoLeave{}}, h)
+		err = r.runStages(ctx, []stage.Stage{stages.ManualReset{}, stages.ManualLeave{}}, h)
 	}
-	// The session runs over the wg-mesh that byo-leave takes down.
+	// The session runs over the wg-mesh that manual-leave takes down.
 	closeH()
 	if err != nil || !r.apply {
 		return err
@@ -171,7 +171,7 @@ func (r *byoRemoval) leave(ctx context.Context) error {
 // machine would go on running its containers. Otherwise the Node is cordoned
 // and deleted without a drain, which would wait on pods no kubelet ends; the
 // pod garbage collector deletes them.
-func (r *byoRemoval) dropNode(ctx context.Context) error {
+func (r *manualRemoval) dropNode(ctx context.Context) error {
 	nodes, err := r.nodes(ctx)
 	if err != nil {
 		return err
@@ -196,7 +196,7 @@ func notReadyNode(nodes []kube.Node, name string) error {
 // that a stopped run finishes with --unreachable: its key and its endpoint
 // out of the stores, its entry out of the Node set, its pin, then every other
 // machine's wg-mesh.
-func (r *byoRemoval) forget(ctx context.Context) error {
+func (r *manualRemoval) forget(ctx context.Context) error {
 	name, addr := r.m.Name, r.m.Address.String()
 	fmt.Fprint(r.out, filediff.Unified(r.set.Path, string(r.set.Bytes()), string(r.updated)))
 	if !r.apply {
@@ -234,7 +234,7 @@ func (r *byoRemoval) forget(ctx context.Context) error {
 }
 
 // plan prints the removal when the Control Plane was not reached.
-func (r *byoRemoval) plan(ctx context.Context) error {
+func (r *manualRemoval) plan(ctx context.Context) error {
 	fmt.Fprintln(r.out, "Plan Mode: the Control Plane was not reached, so nothing is checked; --apply runs the database gate and the last-Worker check, then:")
 	if r.unreachable {
 		if err := stage.PlanNew(ctx, []stage.Stage{stages.Cordon{Node: r.m.Name}, stages.DeleteNode{Node: r.m.Name}}, r.cpName, r.out); err != nil {
@@ -244,7 +244,7 @@ func (r *byoRemoval) plan(ctx context.Context) error {
 		if err := stage.PlanNew(ctx, nodeOutStages(r.m.Name), r.cpName, r.out); err != nil {
 			return err
 		}
-		if err := stage.PlanNew(ctx, []stage.Stage{stages.ByoReset{}, stages.ByoLeave{}}, r.m.Name, r.out); err != nil {
+		if err := stage.PlanNew(ctx, []stage.Stage{stages.ManualReset{}, stages.ManualLeave{}}, r.m.Name, r.out); err != nil {
 			return err
 		}
 		fmt.Fprintf(r.out, "then: wait until %s no longer answers at %s through %s\n", r.m.Name, r.m.Address, r.cpName)
@@ -308,11 +308,11 @@ func waitGone(ctx context.Context, dial remote.DialFunc, addr string, every, tim
 	}
 }
 
-// byoReplace rebuilds a byo machine in place, in one run and with no
+// manualReplace rebuilds a manual machine in place, in one run and with no
 // commit: its Node goes and the machine is reset as node remove does it,
 // then it is built again over the jump as node add builds it. Its entry, its
 // mesh key, its site firewall and its pins stay.
-func byoReplace(ctx context.Context, a *app, name string) error {
+func manualReplace(ctx context.Context, a *app, name string) error {
 	set, err := a.nodeSet()
 	if err != nil {
 		return err
@@ -328,22 +328,22 @@ func byoReplace(ctx context.Context, a *app, name string) error {
 		}
 		defer closeCP()
 		if cp == nil {
-			fmt.Fprintln(a.out, "Plan Mode: the Control Plane was not reached, so nothing is checked; --apply runs the byo checks, the database gate and the last-Worker check, then:")
+			fmt.Fprintln(a.out, "Plan Mode: the Control Plane was not reached, so nothing is checked; --apply runs the checks node add runs for a manual machine, the database gate and the last-Worker check, then:")
 			if err := stage.PlanNew(ctx, nodeOutStages(name), a.cfg.ControlPlane.Name, a.out); err != nil {
 				return err
 			}
-			if err := stage.PlanNew(ctx, []stage.Stage{stages.ByoReset{}}, name, a.out); err != nil {
+			if err := stage.PlanNew(ctx, []stage.Stage{stages.ManualReset{}}, name, a.out); err != nil {
 				return err
 			}
-			return a.planByo(ctx, m, netip.Addr{})
+			return a.planManual(ctx, m, netip.Addr{})
 		}
-		return a.newByoRebuild(set, m, cp).run(ctx)
+		return a.newManualRebuild(set, m, cp).run(ctx)
 	})
 }
 
-// byoRebuild is one node replace of a byo machine, with its reach as
-// functions, as byoRemoval.
-type byoRebuild struct {
+// manualRebuild is one node replace of a manual machine, with its reach as
+// functions, as manualRemoval.
+type manualRebuild struct {
 	apply bool
 	m     nodeset.Machine
 	cp    *stage.Host
@@ -356,26 +356,26 @@ type byoRebuild struct {
 	build     func(ctx context.Context, clusterCA string) error
 }
 
-func (a *app) newByoRebuild(set *nodeset.Set, m nodeset.Machine, cp *stage.Host) *byoRebuild {
+func (a *app) newManualRebuild(set *nodeset.Set, m nodeset.Machine, cp *stage.Host) *manualRebuild {
 	opts := stage.Options{Apply: a.mode.Apply, Out: a.out}
-	return &byoRebuild{
+	return &manualRebuild{
 		apply:     a.mode.Apply,
 		m:         m,
 		cp:        cp,
-		preflight: func(ctx context.Context) (string, error) { return a.preflightByo(ctx, set, m, cp, netip.Addr{}) },
+		preflight: func(ctx context.Context) (string, error) { return a.preflightManual(ctx, set, m, cp, netip.Addr{}) },
 		retirable: func(ctx context.Context) error { return a.checkRetirable(ctx, cp, m.Name) },
 		machine:   func(ctx context.Context) (*stage.Host, func(), error) { return a.dialJump(ctx, cp, m) },
 		runStages: func(ctx context.Context, s []stage.Stage, h *stage.Host) error { return stage.Run(ctx, s, h, opts) },
-		planBuild: func(ctx context.Context) error { return a.planByo(ctx, m, netip.Addr{}) },
+		planBuild: func(ctx context.Context) error { return a.planManual(ctx, m, netip.Addr{}) },
 		build: func(ctx context.Context, ca string) error {
-			return (&byoBuild{a: a, m: m, cp: cp, ca: ca}).run(ctx)
+			return (&manualBuild{a: a, m: m, cp: cp, ca: ca}).run(ctx)
 		},
 	}
 }
 
 // run refuses before anything changes, as node add and node remove do, then
 // takes the Node out, resets the machine and builds it again.
-func (r *byoRebuild) run(ctx context.Context) error {
+func (r *manualRebuild) run(ctx context.Context) error {
 	ca, err := r.preflight(ctx)
 	if err != nil {
 		return err
@@ -390,7 +390,7 @@ func (r *byoRebuild) run(ctx context.Context) error {
 	}
 	err = r.runStages(ctx, nodeOutStages(r.m.Name), r.cp)
 	if err == nil {
-		err = r.runStages(ctx, []stage.Stage{stages.ByoReset{}}, h)
+		err = r.runStages(ctx, []stage.Stage{stages.ManualReset{}}, h)
 	}
 	closeH()
 	if err != nil {

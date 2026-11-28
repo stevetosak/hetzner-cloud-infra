@@ -12,7 +12,7 @@ import (
 )
 
 // EndpointsName is the ConfigMap of the endpoints, in Namespace: one data key
-// per byo machine on a public site, its public IPv4 address. A Hetzner
+// per manual machine on a public site, its public IPv4 address. A Hetzner
 // server's comes from the Hetzner API, and a machine behind NAT dials out, so
 // neither has an entry. It never goes into the mesh catalog, which publishes
 // Name: an endpoint shows where a site is.
@@ -22,7 +22,7 @@ const EndpointsName = "mesh-endpoints"
 // stands behind the provider's NAT, so another site cannot dial it.
 var sharedRange = netip.MustParsePrefix("100.64.0.0/10")
 
-// EndpointStore reads and writes the public addresses the mesh dials byo
+// EndpointStore reads and writes the public addresses the mesh dials manual
 // machines at.
 type EndpointStore interface {
 	// All reads every endpoint by machine name. A store that does not exist
@@ -85,7 +85,7 @@ func CheckEndpoint(addr netip.Addr) error {
 	return nil
 }
 
-// CheckEndpoints refuses an endpoint the Node set does not allow: only a byo
+// CheckEndpoints refuses an endpoint the Node set does not allow: only a manual
 // machine of the mesh on a public site has one. Anyone who can write the
 // ConfigMap could otherwise send a machine's peers to another address.
 func CheckEndpoints(endpoints map[string]netip.Addr, m *nodeset.Mesh) error {
@@ -95,7 +95,7 @@ func CheckEndpoints(endpoints map[string]netip.Addr, m *nodeset.Mesh) error {
 		switch {
 		case !declared:
 			errs = append(errs, fmt.Errorf("%s/%s: %s is not a machine of the Node set's mesh; remove its data key from the ConfigMap", Namespace, EndpointsName, name))
-		case machine.Provisioner != nodeset.ProvisionerByo:
+		case machine.Provisioner != nodeset.ProvisionerManual:
 			errs = append(errs, fmt.Errorf("%s/%s: %s has provisioner %s, whose address comes from its provider; remove its data key from the ConfigMap", Namespace, EndpointsName, name, machine.Provisioner))
 		case machine.Site.Reach != "public":
 			errs = append(errs, fmt.Errorf("%s/%s: %s stands on site %s, whose reach is %s, so it dials out and has no endpoint; remove its data key from the ConfigMap", Namespace, EndpointsName, name, machine.Site.Name, machine.Site.Reach))

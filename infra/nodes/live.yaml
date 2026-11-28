@@ -14,7 +14,7 @@
 #                 time; it registers with the taint
 #                 tosak.net/reliability=best-effort:NoSchedule.
 #   reach         public (a public address) | nat (only outbound). The mesh
-#                 dials a byo machine on a public site at its endpoint in
+#                 dials a manual machine on a public site at its endpoint in
 #                 kube-system/mesh-endpoints, which node add writes
 #                 (--endpoint, or a public --bootstrap); never in this file.
 #   blockVolumes  the kind of block volume the site attaches; empty: none.
@@ -24,10 +24,10 @@
 #                 without one holds no machine of the mesh.
 #
 # Two sections follow once the mesh is in use: `machines`, each machine of the
-# mesh with its site, its provisioner (hcloud or byo, never taken from the
+# mesh with its site, its provisioner (hcloud or manual, never taken from the
 # site's provider) and its wg-mesh address, and `mesh`, whose relay carries
 # the traffic between two NAT sites. `kluster node add <name> --provisioner
-# byo --site <site>` writes a byo machine's entry. The schema and its rules:
+# manual --site <site>` writes a manual machine's entry. The schema and its rules:
 # docs/runbook/workers.md#join-the-mesh.
 sites:
   hel1:
@@ -48,4 +48,4 @@ machines:
   k8swk1: { site: hel1, provisioner: hcloud, meshAddress: 10.101.0.11 }
   k8swk2: { site: hel1, provisioner: hcloud, meshAddress: 10.101.0.12 }
   k8swk3: { site: hel1, provisioner: hcloud, meshAddress: 10.101.0.13 }
-  ts1-wk1: {site: ts1, provisioner: byo, meshAddress: 10.101.1.1}
+  ts1-wk1: {site: ts1, provisioner: manual, meshAddress: 10.101.1.1}

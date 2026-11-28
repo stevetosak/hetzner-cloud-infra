@@ -1,5 +1,5 @@
 // Package nodelist puts the records of a Worker side by side — the Worker set
-// or the Node set's byo machines, the Hetzner servers and the Kubernetes
+// or the Node set's manual machines, the Hetzner servers and the Kubernetes
 // Nodes — and marks where they disagree with each other or with the profile
 // of their site (`kluster node list`).
 package nodelist
@@ -23,7 +23,7 @@ import (
 type Row struct {
 	Name    string
 	Set     *workerset.Worker
-	Machine *nodeset.Machine // a byo machine of the Node set
+	Machine *nodeset.Machine // a manual machine of the Node set
 	Server  *cloud.Server
 	Node    *kube.Node
 	Drift   []string
@@ -38,9 +38,9 @@ type Input struct {
 	NodesRead    bool
 	ControlPlane string       // left out of every record
 	Site         nodeset.Site // the site every Hetzner Worker belongs to
-	// Byo are the Node set's byo machines: each belongs to its own site and
+	// Manual are the Node set's manual machines: each belongs to its own site and
 	// has no Hetzner server.
-	Byo []nodeset.Machine
+	Manual []nodeset.Machine
 }
 
 // Compare returns one Row per Worker name, sorted.
@@ -60,7 +60,7 @@ func Compare(in Input) []Row {
 			row(s.Name).Server = s
 		}
 	}
-	for _, m := range in.Byo {
+	for _, m := range in.Manual {
 		row(m.Name).Machine = &m
 	}
 	for _, n := range in.Nodes {
@@ -79,7 +79,7 @@ func Compare(in Input) []Row {
 
 func drift(r *Row, site nodeset.Site, nodesRead bool) []string {
 	if r.Machine != nil {
-		return byoDrift(r, nodesRead)
+		return manualDrift(r, nodesRead)
 	}
 	var d []string
 	switch {
@@ -121,10 +121,10 @@ func drift(r *Row, site nodeset.Site, nodesRead bool) []string {
 	return d
 }
 
-// byoDrift is the drift of a byo machine: it has no Worker set entry and no
+// manualDrift is the drift of a manual machine: it has no Worker set entry and no
 // Hetzner server, and its Node stands on its mesh address with the providerID
 // its kubelet set.
-func byoDrift(r *Row, nodesRead bool) []string {
+func manualDrift(r *Row, nodesRead bool) []string {
 	var d []string
 	m := r.Machine
 	if r.Set != nil {
@@ -180,7 +180,7 @@ func Print(w io.Writer, rows []Row, nodesRead bool) error {
 		case r.Set != nil:
 			set = r.Set.PrivateIP + ", " + r.Set.VpnIP
 		case r.Machine != nil:
-			set = "byo " + r.Machine.Site.Name + ", mesh " + r.Machine.Address.String()
+			set = "manual " + r.Machine.Site.Name + ", mesh " + r.Machine.Address.String()
 		}
 		if r.Server != nil {
 			srv = r.Server.Status + ", " + strings.Join(r.Server.PrivateIPs, " ")

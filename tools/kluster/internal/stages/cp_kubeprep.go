@@ -46,8 +46,8 @@ type KubeletArgs struct {
 	// only the keys NodeRestriction allows, such as node.kubernetes.io/*.
 	Labels []string
 	// ResolvConf is the resolver file the kubelet hands to pods, when it is
-	// not the cluster's (resolvConf in kubeadm's kubelet-config): a byo
-	// machine's is kluster's own (byo-node-settings).
+	// not the cluster's (resolvConf in kubeadm's kubelet-config): a manual
+	// machine's is kluster's own (manual-node-settings).
 	ResolvConf string
 }
 

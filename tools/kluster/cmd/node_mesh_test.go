@@ -175,8 +175,8 @@ func TestMeshSortRefuses(t *testing.T) {
   ts1: {provider: self-hosted, reliability: best-effort, reach: nat, meshSubnet: 10.101.1.0/24}
   ovh1: {provider: ovhcloud, reliability: high, reach: public, meshSubnet: 10.101.2.0/24}
 machines:
-  box1: {site: ts1, provisioner: byo, meshAddress: 10.101.1.1}
-  vps1: {site: ovh1, provisioner: byo, meshAddress: 10.101.2.1}
+  box1: {site: ts1, provisioner: manual, meshAddress: 10.101.1.1}
+  vps1: {site: ovh1, provisioner: manual, meshAddress: 10.101.2.1}
   k8swk1: {site: hel1, provisioner: hcloud, meshAddress: 10.101.0.11}
   k8swk9: {site: hel1, provisioner: hcloud, meshAddress: 10.101.0.19}
   k8swk2: {site: hel1, provisioner: hcloud, meshAddress: 10.101.0.12}
@@ -189,10 +189,10 @@ machines:
 		names = append(names, h.machine.Name)
 	}
 	if !slices.Equal(names, []string{"box1", "k8swk1", "vps1"}) {
-		t.Errorf("ready %v, want box1, k8swk1 and vps1: a byo machine stands on any site", names)
+		t.Errorf("ready %v, want box1, k8swk1 and vps1: a manual machine stands on any site", names)
 	}
 	if ready[0].server != nil || ready[2].server != nil {
-		t.Error("a byo machine got a Hetzner server")
+		t.Error("a manual machine got a Hetzner server")
 	}
 	for name, want := range map[string]string{
 		"k8swk9": "neither k8s-cp nor in the Worker set",
@@ -204,10 +204,10 @@ machines:
 	}
 }
 
-// A byo machine cannot take the name of a Hetzner server.
-func TestMeshSortRefusesAByoMachineWithAWorkersName(t *testing.T) {
+// A manual machine cannot take the name of a Hetzner server.
+func TestMeshSortRefusesAManualMachineWithAWorkersName(t *testing.T) {
 	src := strings.Replace(meshNodeSet, "  k8swk2: {site: hel1, provisioner: hcloud, meshAddress: 10.101.0.12}\n",
-		"  k8swk2: {site: ts1, provisioner: byo, meshAddress: 10.101.1.2}\n", 1)
+		"  k8swk2: {site: ts1, provisioner: manual, meshAddress: 10.101.1.2}\n", 1)
 	_, refused := meshInventoryOf(t, src, meshServers()...).sort()
 	if err := refused["k8swk2"]; err == nil || !strings.Contains(err.Error(), "k8s-cp or the Worker set holds that name") {
 		t.Fatalf("got %v", err)
@@ -504,9 +504,9 @@ func TestMeshJoinStagesCheckBeforeTheKey(t *testing.T) {
 	}
 }
 
-// A byo machine behind NAT joins like any other, with the LAN check on its
+// A manual machine behind NAT joins like any other, with the LAN check on its
 // every interface, and every joined machine gets the new peer.
-func TestMeshRunJoinsAByoMachine(t *testing.T) {
+func TestMeshRunJoinsAManualMachine(t *testing.T) {
 	machineKeys["box1"] = meshKeyOf(9)
 	t.Cleanup(func() { delete(machineKeys, "box1") })
 	store := &fakeMeshStore{entries: map[string]meshstore.Entry{
@@ -516,7 +516,7 @@ func TestMeshRunJoinsAByoMachine(t *testing.T) {
 	}}
 	log := &meshLog{}
 	r := newTestMeshRun(t, store, log, true, io.Discard)
-	r.inventory = meshInventoryOf(t, meshNodeSet+"  box1: {site: ts1, provisioner: byo, meshAddress: 10.101.1.1}\n", meshServers()...)
+	r.inventory = meshInventoryOf(t, meshNodeSet+"  box1: {site: ts1, provisioner: manual, meshAddress: 10.101.1.1}\n", meshServers()...)
 	var checks []stages.MeshJoinCheck
 	configs := map[string]mesh.Config{}
 	r.runStages = func(ctx context.Context, s []stage.Stage, h *stage.Host) error {
@@ -555,20 +555,20 @@ func TestMeshRunJoinsAByoMachine(t *testing.T) {
 	}
 }
 
-// publicByoSet adds a site with a public address and a byo machine on it.
-const publicByoSet = `sites:
+// publicManualSet adds a site with a public address and a manual machine on it.
+const publicManualSet = `sites:
   hel1: {provider: hcloud, reliability: high, reach: public, meshSubnet: 10.101.0.0/24}
   de1: {provider: ovhcloud, reliability: high, reach: public, meshSubnet: 10.101.2.0/24}
 machines:
   k8s-cp: {site: hel1, provisioner: hcloud, meshAddress: 10.101.0.1}
   k8swk1: {site: hel1, provisioner: hcloud, meshAddress: 10.101.0.11}
   k8swk2: {site: hel1, provisioner: hcloud, meshAddress: 10.101.0.12}
-  de1-wk1: {site: de1, provisioner: byo, meshAddress: 10.101.2.1}
+  de1-wk1: {site: de1, provisioner: manual, meshAddress: 10.101.2.1}
 `
 
-// A byo machine on a public site listens, and every peer dials it at the
+// A manual machine on a public site listens, and every peer dials it at the
 // endpoint the store holds; no side needs a keepalive.
-func TestMeshRunJoinsAPublicByoMachine(t *testing.T) {
+func TestMeshRunJoinsAPublicManualMachine(t *testing.T) {
 	machineKeys["de1-wk1"] = meshKeyOf(8)
 	t.Cleanup(func() { delete(machineKeys, "de1-wk1") })
 	store := &fakeMeshStore{entries: map[string]meshstore.Entry{
@@ -578,7 +578,7 @@ func TestMeshRunJoinsAPublicByoMachine(t *testing.T) {
 	}}
 	log := &meshLog{}
 	r := newTestMeshRun(t, store, log, true, io.Discard)
-	r.inventory = meshInventoryOf(t, publicByoSet, meshServers()...)
+	r.inventory = meshInventoryOf(t, publicManualSet, meshServers()...)
 	endpoint := netip.MustParseAddr("198.51.100.7")
 	r.endpoints = &fakeEndpointStore{endpoints: map[string]netip.Addr{"de1-wk1": endpoint}}
 	configs := map[string]mesh.Config{}
@@ -612,13 +612,13 @@ func TestMeshRunJoinsAPublicByoMachine(t *testing.T) {
 }
 
 // Without its endpoint, no machine gets a config: its peers could not dial it.
-func TestMeshRunRefusesAPublicByoMachineWithoutEndpoint(t *testing.T) {
+func TestMeshRunRefusesAPublicManualMachineWithoutEndpoint(t *testing.T) {
 	machineKeys["de1-wk1"] = meshKeyOf(8)
 	t.Cleanup(func() { delete(machineKeys, "de1-wk1") })
 	store := &fakeMeshStore{entries: map[string]meshstore.Entry{}}
 	log := &meshLog{}
 	r := newTestMeshRun(t, store, log, true, io.Discard)
-	r.inventory = meshInventoryOf(t, publicByoSet, meshServers()...)
+	r.inventory = meshInventoryOf(t, publicManualSet, meshServers()...)
 	err := r.run(context.Background(), "")
 	if err == nil || !strings.Contains(err.Error(), "kluster node add de1-wk1 --endpoint <its public address>") {
 		t.Fatalf("got %v", err)

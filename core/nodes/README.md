@@ -10,7 +10,7 @@ mesh-catalog, so a rehearsal never writes to the public branch `mesh-catalog`.
 The mesh store, the ConfigMap `kube-system/mesh-peers`, has no history. The
 catalog is its public, versioned record: `peers.json` on the branch
 `mesh-catalog`, one commit per change, each machine's name, site, mesh address
-and public key. It never holds an endpoint: the public address of a byo machine
+and public key. It never holds an endpoint: the public address of a manual machine
 on a public site lives in `kube-system/mesh-endpoints`, which the CronJob's Role
 cannot read (`resourceNames: [mesh-peers]` in `rbac.yaml`).
 

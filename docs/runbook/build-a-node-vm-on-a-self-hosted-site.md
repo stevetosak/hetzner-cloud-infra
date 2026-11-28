@@ -20,7 +20,7 @@ the site `ts1`, was built as below on 2026-11-25 in the web UI of Proxmox VE
 The VM starts from Ubuntu's cloud image, not from the installer. The image is an
 installed Ubuntu Server 24.04, and cloud-init sets it up at its first boot from
 a small drive that Proxmox writes: the user, the cluster key, the hostname and
-the address that [Add a bring-your-own machine](./workers.md#add-a-bring-your-own-machine)
+the address that [Add a manual machine](./workers.md#add-a-manual-machine)
 requires. A template holds one checked image and one set of settings, and each
 Node is a clone of it. Devices are VirtIO wherever there is a choice: the guest
 knows it is virtual and uses a simple interface that Linux supports out of the
@@ -96,9 +96,9 @@ Then, on VM 9000:
 | Hardware → Display | Serial terminal 0 | **Console** then opens a text terminal with copy and paste, where cloud-init prints its progress and the SSH host keys. The entry is in the **Graphic card** list, between "SPICE four monitors" and "VirtIO-GPU"; typing `Serial` filters the list |
 | Hardware → Add → CloudInit Drive | IDE 2, `local-lvm` | A small virtual CD that Proxmox writes with the cloud-init settings, again at each start after a setting changed |
 | Options → Boot Order | `scsi0` on and first, `net0` off | An imported disk is not in the boot order by itself, and the VM then finds nothing to boot. `net0` would try a network boot first |
-| Cloud-Init → User | `tosak` | Replaces the image's default user `ubuntu` and keeps its sudo without a password; kluster logs in to a byo machine as `tosak` with sudo |
+| Cloud-Init → User | `tosak` | Replaces the image's default user `ubuntu` and keeps its sudo without a password; kluster logs in to a manual machine as `tosak` with sudo |
 | Cloud-Init → Password | empty | Nobody logs in with a password, at the console or over SSH |
-| Cloud-Init → DNS servers | `1.1.1.1 9.9.9.9` | The machine's own resolvers: two providers, not the router. Pods do not use them; after the join the kubelet hands pods kluster's own resolver file ([workers runbook](./workers.md#add-a-bring-your-own-machine)) |
+| Cloud-Init → DNS servers | `1.1.1.1 9.9.9.9` | The machine's own resolvers: two providers, not the router. Pods do not use them; after the join the kubelet hands pods kluster's own resolver file ([workers runbook](./workers.md#add-a-manual-machine)) |
 | Cloud-Init → DNS domain | empty | 🔴 An empty field still falls back to the host's search domain, so the VM gets it; it cannot be set to nothing. Harmless here |
 | Cloud-Init → SSH public key | the cluster key, `~/.ssh/hetzner-cluster.pub` | kluster logs in with it; only the public half reaches the VM |
 | Cloud-Init → Upgrade packages | Yes, the default | The first boot installs the security fixes since the image's build; a new kernel runs after the next reboot |
@@ -116,7 +116,7 @@ Right-click the template → **Clone**:
 | Field | Value | Why |
 |---|---|---|
 | VM ID | `100`, then the next free one | |
-| Name | the Node name, `<site>-wk<n>` | Proxmox hands it to cloud-init as the hostname, and byo-check refuses a hostname that is not the Node name |
+| Name | the Node name, `<site>-wk<n>` | Proxmox hands it to cloud-init as the hostname, and manual-check refuses a hostname that is not the Node name |
 | Mode | Full Clone | Copies the disk, so the VM does not depend on the template. A linked clone uses less space, but the template can then be neither changed nor deleted while the clone exists |
 | Target Storage | `local-lvm` | |
 
@@ -165,7 +165,7 @@ sudo apt-get install -y qemu-guest-agent && sudo systemctl start qemu-guest-agen
 
 The VM is ready when the hostname is the Node name, the release is
 `ubuntu 24.04`, the architecture `amd64`, there is no cluster CA (the four
-checks of the byo-check Stage, so `node add` passes them), sudo needs no
+checks of the manual-check Stage, so `node add` passes them), sudo needs no
 password, and both SSH password methods are `no`. On the host,
 `qm agent <id> ping` exits 0 once the agent runs. A reboot from the web UI then
 proves the VM comes back by itself: the same host key, and
@@ -181,9 +181,9 @@ address. Read in the VM on 2026-11-25; in the rehearsal of 2026-11-26 a pod on
 the Node inherited them. Proxmox's cloud-init data also sets
 `manage_etc_hosts`, so every boot writes `/etc/hosts` again and drops the
 Control Plane endpoint; after the rehearsal's power-off the kubelet could not
-register. kluster's **byo-node-settings** Stage handles both at the join: pods
+register. kluster's **manual-node-settings** Stage handles both at the join: pods
 get kluster's own resolver file, and cloud-init is turned off
-([workers runbook](./workers.md#add-a-bring-your-own-machine)). From the join
+([workers runbook](./workers.md#add-a-manual-machine)). From the join
 on, a change in the VM's Cloud-Init tab has no effect; `kluster node remove`
 turns cloud-init on again.
 

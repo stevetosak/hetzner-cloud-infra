@@ -31,10 +31,10 @@ var nodeMeshCmd = &cobra.Command{
 	Long: "Every machine of the Node set's machines section, or the named one, passes the join checks, makes its " +
 		"own key and writes the public half to the ConfigMap " + meshstore.Namespace + "/" + meshstore.Name + ". " +
 		"Then every machine that has joined gets its config, because a new key changes the peers of the others. " +
-		"Peers dial a Hetzner server at the address the Hetzner API gives, and a byo machine on a public site at " +
+		"Peers dial a Hetzner server at the address the Hetzner API gives, and a manual machine on a public site at " +
 		"the one node add wrote to " + meshstore.Namespace + "/" + meshstore.EndpointsName + ". " +
 		"A Node set without machines changes nothing. kluster logs in to the Control Plane and the Worker set " +
-		"as node add does, and to a byo machine through a jump over the Control Plane. node add, node " +
+		"as node add does, and to a manual machine through a jump over the Control Plane. node add, node " +
 		"replace, cp init and up run the same steps for the machine they build. Live goes through WireGuard and " +
 		"opens nothing; a rehearsal opens bootstrap SSH and closes it at the end.",
 	Args: cobra.MaximumNArgs(1),
@@ -162,7 +162,7 @@ func (a *app) newMeshRun(ctx context.Context, set *nodeset.Set, cp *stage.Host, 
 	sessions := &meshSessions{
 		open: map[string]*stage.Host{cp.Name: cp},
 		dial: func(ctx context.Context, name string) (*stage.Host, func(), error) {
-			if m, ok := set.Mesh().Machine(name); ok && m.Provisioner == nodeset.ProvisionerByo {
+			if m, ok := set.Mesh().Machine(name); ok && m.Provisioner == nodeset.ProvisionerManual {
 				return a.dialJump(ctx, cp, m)
 			}
 			w, ok := workers.Get(name)
@@ -220,7 +220,7 @@ func (s *meshSessions) close() {
 	}
 }
 
-// meshHost is a machine of the mesh and the Hetzner server behind it; a byo
+// meshHost is a machine of the mesh and the Hetzner server behind it; a manual
 // machine has none.
 type meshHost struct {
 	machine nodeset.Machine
@@ -260,7 +260,7 @@ func (i meshInventory) host(m nodeset.Machine) (meshHost, error) {
 	case nodeset.ProvisionerHcloud:
 		srv, err := i.server(m)
 		return meshHost{machine: m, server: srv}, err
-	case nodeset.ProvisionerByo:
+	case nodeset.ProvisionerManual:
 		if m.Name == i.controlPlane || slices.Contains(i.workers, m.Name) {
 			return meshHost{}, fmt.Errorf("mesh machine %s has provisioner %s, but %s or the Worker set holds that name", m.Name, m.Provisioner, i.controlPlane)
 		}
@@ -306,7 +306,7 @@ func meshMembers(ready []meshHost, entries map[string]meshstore.Entry, endpoints
 
 func meshMember(h meshHost, e meshstore.Entry, endpoints map[string]netip.Addr) (mesh.Machine, error) {
 	if h.server == nil {
-		return byoMember(h.machine, e, endpoints)
+		return manualMember(h.machine, e, endpoints)
 	}
 	public, err := netip.ParseAddr(h.server.PublicIP)
 	if err != nil {
@@ -330,10 +330,10 @@ func meshMember(h meshHost, e meshstore.Entry, endpoints map[string]netip.Addr) 
 	}, nil
 }
 
-// byoMember is a byo machine of the mesh. Behind NAT it dials out, so its
+// manualMember is a manual machine of the mesh. Behind NAT it dials out, so its
 // peers need no address of it but its mesh one; on a public site they dial
 // the endpoint node add wrote to kube-system/mesh-endpoints.
-func byoMember(m nodeset.Machine, e meshstore.Entry, endpoints map[string]netip.Addr) (mesh.Machine, error) {
+func manualMember(m nodeset.Machine, e meshstore.Entry, endpoints map[string]netip.Addr) (mesh.Machine, error) {
 	member := mesh.Machine{Name: m.Name, Site: m.Site.Name, Address: m.Address, PublicKey: e.PublicKey}
 	if m.Site.Reach != "public" {
 		return member, nil

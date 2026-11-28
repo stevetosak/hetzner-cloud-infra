@@ -12,18 +12,18 @@ import (
 	"github.com/stevetosak/hetzner-cloud-infra/tools/kluster/internal/stage"
 )
 
-// byoRunbook is the Workers runbook's section on a machine the operator
+// manualRunbook is the Workers runbook's section on a machine the operator
 // installed.
-const byoRunbook = "docs/runbook/workers.md#add-a-bring-your-own-machine"
+const manualRunbook = "docs/runbook/workers.md#add-a-manual-machine"
 
 // clusterCAFile is the cluster's CA on every joined node.
 const clusterCAFile = "/etc/kubernetes/pki/ca.crt"
 
-// ByoCheck refuses a machine the operator installed that kluster cannot
+// ManualCheck refuses a machine the operator installed that kluster cannot
 // build: its hostname is not the Node name, it does not run the release and
 // architecture the Hetzner Workers run, or it is joined to another cluster.
 // It only reads.
-type ByoCheck struct {
+type ManualCheck struct {
 	Node string
 	// Release is the Ubuntu release of the Hetzner image (24.04): the
 	// packages kluster pins are built for it.
@@ -33,10 +33,10 @@ type ByoCheck struct {
 	ClusterCA string
 }
 
-func (ByoCheck) Name() string    { return "byo-check" }
-func (ByoCheck) Runbook() string { return byoRunbook }
+func (ManualCheck) Name() string    { return "manual-check" }
+func (ManualCheck) Runbook() string { return manualRunbook }
 
-func (c ByoCheck) checks() []check {
+func (c ManualCheck) checks() []check {
 	return []check{
 		{"hostname " + c.Node, `[ "$(hostname)" = ` + local.Quote(c.Node) + " ]"},
 		{"ubuntu " + c.Release, `. /etc/os-release && [ "$ID" = ubuntu ] && [ "$VERSION_ID" = ` + local.Quote(c.Release) + " ]"},
@@ -50,22 +50,22 @@ func caCheck(path, sum string) string {
 	return "[ ! -e " + path + " ] || [ \"$(sha256sum < " + path + " | cut -d' ' -f1)\" = " + local.Quote(sum) + " ]"
 }
 
-func (c ByoCheck) Probe(ctx context.Context, h *stage.Host) (stage.Status, error) {
+func (c ManualCheck) Probe(ctx context.Context, h *stage.Host) (stage.Status, error) {
 	return probe(ctx, h, c.checks())
 }
 
-func (c ByoCheck) Preview(context.Context, *stage.Host) (string, error) {
+func (c ManualCheck) Preview(context.Context, *stage.Host) (string, error) {
 	return "# reads the hostname, the release, the architecture and any cluster CA; changes nothing\n", nil
 }
 
 // Act changes nothing: a machine that fails the check needs the operator.
-func (c ByoCheck) Act(ctx context.Context, h *stage.Host) error {
+func (c ManualCheck) Act(ctx context.Context, h *stage.Host) error {
 	st, err := c.Probe(ctx, h)
 	if err != nil || st.Done {
 		return err
 	}
 	return errors.New("kluster cannot build this machine; it lacks " + strings.TrimPrefix(st.Detail, "not yet: ") +
-		" (see " + byoRunbook + ")")
+		" (see " + manualRunbook + ")")
 }
 
 // NodeRegistered brings back the Node of a joined machine after it was
@@ -80,7 +80,7 @@ type NodeRegistered struct {
 }
 
 func (NodeRegistered) Name() string    { return "node-registered" }
-func (NodeRegistered) Runbook() string { return byoRunbook }
+func (NodeRegistered) Runbook() string { return manualRunbook }
 
 func (n NodeRegistered) Probe(ctx context.Context, _ *stage.Host) (stage.Status, error) {
 	nodes, err := kube.Kubectl{Exec: n.ControlPlane}.Nodes(ctx)

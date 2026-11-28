@@ -1,7 +1,7 @@
 // Package meshstore keeps the public key of every mesh machine in one central
 // place (ADR 0016, Amendments). kluster reads a new key from its machine,
 // writes it here and pushes each machine's config over SSH; no agent runs on a
-// node. Argo CD does not manage the store. The public address of a byo
+// node. Argo CD does not manage the store. The public address of a manual
 // machine on a public site lives beside it, in a ConfigMap of its own
 // (endpoints.go), because the mesh catalog publishes this one.
 package meshstore

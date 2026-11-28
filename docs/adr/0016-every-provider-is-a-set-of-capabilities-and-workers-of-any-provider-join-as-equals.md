@@ -175,18 +175,19 @@ node without the driver
 Every Worker, on every provider, is added, removed, listed and replaced through
 `kluster node add|remove|list|replace`. Each machine names its provisioner,
 and the provisioner does that machine's part: `hcloud` creates the server with
-Terraform as today, and `byo`, bring your own, takes a machine the operator
-has set up. A provisioner is never read from a site's provider, because one
+Terraform as today, and `manual` takes a machine that kluster does not create:
+the operator sets it up by hand, on the operator's own hardware or on a server
+rented from another provider. A provisioner is never read from a site's provider, because one
 site can hold machines of two. The host Stages are shared; the kubelet flags,
 the mesh peer and the Node check come from the provisioner. Every machine of
 the mesh is listed in the `machines` section of the Node set file of its
 environment, with its site, its provisioner and its mesh address; the first
-`node add` run of a byo machine writes its entry and the operator commits it
+`node add` run of a manual machine writes its entry and the operator commits it
 before the second, the same rule as the Worker set. The repository is public,
 so the file holds no address of a self-hosted site, and such a site's name,
 `ts1` and on, tells nothing of where it is.
 
-A bring-your-own machine is reached once at its own address, with the
+A manual machine is reached once at its own address, with the
 cluster's key put in at install and its host key checked against the
 fingerprint the operator reads on the machine's console; the host key is then
 rotated. After that, kluster and the operator reach it only through the
@@ -215,7 +216,7 @@ Staying on Hetzner and paying for the next type in stock would have fixed one
 month: the same gap can open at any provider, and nothing would change for the
 next purchase. Going straight to a provider-neutral cluster would have needed a
 rebuild before any new capacity arrived; part B adds capacity without one and
-builds what part C needs anyway, the mesh, the bring-your-own provisioner and
+builds what part C needs anyway, the mesh, the manual provisioner and
 the controller scope. The design first had Hetzner as a core set, with fixed
 Hetzner Workers, machines of other providers added around them under a taint,
 and new applications on Hetzner by default. It was dropped on 2026-11-17: with
@@ -324,7 +325,7 @@ built yet. The design above keeps them, but only real hardware on a real LAN can
 prove them, `rp_filter` included, so until then the Node set refuses a second
 machine on a site whose provider is not `hcloud`. kluster also logs in only to
 the Control Plane and the Worker set, so a machine outside Hetzner joins the
-mesh once the bring-your-own step exists. Until then the NAT pair and the relay
+mesh once the step that builds a manual machine exists. Until then the NAT pair and the relay
 are proven by the renderer's tests and by a WireGuard test in network
 namespaces, not on a cluster.
 
@@ -354,11 +355,11 @@ manages it. The `csi` Stage refuses a class file whose location is not the
 name of the `hcloud` site in the environment's Node set, and it only applies:
 no kluster run deletes a live class.
 
-**2026-11-23 — building the bring-your-own provisioner.** Building `byo`
+**2026-11-23 — building the manual provisioner.** Building `manual`
 settled six details, and the text above is corrected to match.
 
 Every machine names its provisioner. The first build took "a machine of the
-mesh on a site that is not `hcloud`" to mean `byo`, which holds only while one
+mesh on a site that is not `hcloud`" to mean `manual`, which holds only while one
 other provisioner exists; an `ovh` provisioner in part C, or virtual machines on
 the self-hosted machine in the
 [Elastic nodes](../plans/elastic-nodes-the-cluster-grows-and-shrinks-on-spare-compute.md)
@@ -368,7 +369,7 @@ site, its provisioner and its mesh address, and the `mesh` section keeps only
 the relay. kluster refuses an unknown provisioner, an `hcloud` machine off the
 `hcloud` site, and any other provisioner on it.
 
-kluster reaches a byo machine after its first login by an SSH jump through the
+kluster reaches a manual machine after its first login by an SSH jump through the
 Control Plane, not by a routed path. The grill of 2026-11-17 had chosen to give
 the laptop's VPN peer the mesh range and make `k8s-cp` forward between `wg0` and
 `wg-mesh`, with a route back to the VPN on every machine outside Hetzner. That
@@ -390,12 +391,13 @@ and the NodePorts (`ss -ltn` on `k8s-cp`, 2026-11-23), which every device on a
 home LAN could reach. An nftables table of its own, loaded at boot, takes new
 connections only from `wg-mesh`, loopback and the machine's pods, and keeps
 pods from every private address range but the cluster's. A test in network
-namespaces proves both. The byo kubelet sets no topology labels: the Hetzner
+namespaces proves both. The manual kubelet sets no topology labels: the Hetzner
 Nodes carry no `topology.kubernetes.io/zone` or `region` (read on live the same
-day), so a rule on those labels would see only byo machines, and the admin site
+day), so a rule on those labels would see only manual machines, and the admin site
 label already serves as the zone.
 
-A byo machine on a site with a public address is refused for now. Its peers
+A manual machine on a site with a public address is refused for now (lifted on
+2026-11-28, below). Its peers
 would need that address, and neither the Node set nor the mesh store holds
 one; the OVHcloud node of part C decides where it lives. Flannel picks a
 machine's address with a second `--iface-regex=^10\.101\.` after `^10\.0\.`,
@@ -408,7 +410,7 @@ rule. Every pod with a Hetzner Volume is bound to `hel1` by the volume's own
 topology, which only a Node running the Hetzner CSI node plugin carries, and
 that plugin runs only on Hetzner servers. Every pod without the best-effort
 toleration stays off a best-effort Node. Flannel, kube-proxy and node-exporter
-already tolerate every `NoSchedule` taint, so they run on a byo machine as on
+already tolerate every `NoSchedule` taint, so they run on a manual machine as on
 any other Node.
 
 The required rules are therefore the ones the decision names. Envoy, through
@@ -437,9 +439,9 @@ either reliability. The scheduler's own scoring places them, so a Node of high
 reliability and a best-effort one stay equal choices, and an empty self-hosted
 machine will most likely take them at their next restart.
 
-**2026-11-24 — a bring-your-own machine leaves in one run, and `replace`
-rebuilds it in place.** Building `node remove` and `node replace` for `byo`
-settled three details. A byo machine has no server to delete and no Terraform
+**2026-11-24 — a manual machine leaves in one run, and `replace`
+rebuilds it in place.** Building `node remove` and `node replace` for `manual`
+settled three details. A manual machine has no server to delete and no Terraform
 state, so `node remove` takes it out in one run instead of the Hetzner Worker's
 two, and writes the Node set last for the operator to commit. It leaves the
 machine as it was after its install, not only reset: after `kubeadm reset` it
@@ -452,12 +454,12 @@ kluster proves it gone by a dial through the Control Plane that fails.
 A machine kluster cannot log in to, dead, powered off or reinstalled, is taken
 out with `--unreachable`: its Node is cordoned and deleted without a drain, and
 its key, entry and pin go, while a Ready Node is refused because its kubelet
-still answers. `node replace` cannot make a new byo machine as it makes a new
+still answers. `node replace` cannot make a new manual machine as it makes a new
 Hetzner server, so it rebuilds the machine in place, with its entry, mesh key,
 site firewall and pins kept, and a reinstalled machine goes through
 `node remove --unreachable` and `node add`. All three are the operator's
 choices of 2026-11-24, and unit tests prove the order, the gates and the
-refusals; no byo machine has left a cluster yet.
+refusals; no manual machine has left a cluster yet.
 
 **2026-11-24 — how the dead-node controller guards a Worker that still
 runs.** The design left open how the controller avoids harm to a Worker that is
@@ -476,10 +478,10 @@ Ready again, and never sets on a `kluster://` providerID (hcloud CCM v1.37.0
 with `k8s.io/cloud-provider` v0.36.4, source read 2026-11-24); without it, the
 controller holds the Node and warns. On live only the two PostgreSQL instances
 hold volumes (`kubectl get pvc -A`, 2026-11-24), and the Hetzner CSI node plugin
-runs only on Hetzner servers, so a byo Worker cannot hold one today and the
+runs only on Hetzner servers, so a manual Worker cannot hold one today and the
 guard covers a future volume driver there without a change. Fencing was the
 alternative: powering a Hetzner server off through its API needs a read-write
-project token inside the cluster, which can also delete servers, and a byo
+project token inside the cluster, which can also delete servers, and a manual
 machine could only fence itself with an agent on every node, which the mesh
 design of 2026-11-18 put off. Both are left to the
 [Elastic nodes](../plans/elastic-nodes-the-cluster-grows-and-shrinks-on-spare-compute.md)
@@ -512,12 +514,12 @@ Worker of any provider comes back only through `kluster node add`. A machine
 that boots again registers its Node by itself, but without its profile labels,
 which no kubelet can set, so it runs no workload that needs a capability until
 then; a machine that kept running never registers again, and the Hetzner path
-of `node add` gains the stage that restarts its kubelet, which the byo path
+of `node add` gains the stage that restarts its kubelet, which the path of a manual machine
 already has.
 
 The controller is a second binary of the kluster module, so the label, taint
 and providerID definitions it acts on are the ones kluster writes, and the
-gRPC server of the Elastic nodes Plan can reuse the mesh store and the byo
+gRPC server of the Elastic nodes Plan can reuse the mesh store and the manual
 Stages. Its rules sit in one pure decision package on top of client-go. Its
 image breaks the rule that every image lives on Docker Hub: it is
 `ghcr.io/stevetosak/kluster-node-controller`, which only this repository's
@@ -530,17 +532,17 @@ through Prometheus, with `NodeRemoved` as a notice and `NodeRemovalHeld` and
 `NodeControllerDown` as warnings in the Alert Chat, and through Events on the
 Node.
 
-**2026-11-28 — a bring-your-own machine on a public site, and where its
-endpoint lives.** Until now kluster built a byo machine only behind NAT: such a
+**2026-11-28 — a manual machine on a public site, and where its
+endpoint lives.** Until now kluster built a manual machine only behind NAT: such a
 machine dials out, so its peers need nothing of it but its mesh address. A
 machine with a public address, the first being the OVHcloud VPS of the
 Providers Plan's part C, listens on UDP 51821 instead, and its peers must know
-the address to dial. A Hetzner server's comes from the Hetzner API; a byo
+the address to dial. A Hetzner server's comes from the Hetzner API; a manual
 machine has no API kluster reads. Its endpoint lives in a ConfigMap of its own,
 `kube-system/mesh-endpoints`, one data key per machine, written by `kluster
 node add` from `--endpoint`, or from `--bootstrap` when that address is public,
 and read by every mesh run. Only a public IPv4 address is accepted, and only
-for a byo machine on a site whose reach is `public`; any other entry makes the
+for a manual machine on a site whose reach is `public`; any other entry makes the
 mesh run refuse the store, as an entry of `mesh-peers` the Node set does not
 declare does.
 
@@ -555,7 +557,7 @@ that kluster also orders machines from, as the Elastic nodes Plan may need, but
 it needs API credentials and provider code for one machine on trial; such a
 provisioner can later write the same ConfigMap. The cost of the choice is that
 the endpoint lives only in the cluster: after a rebuild the operator gives
-`--endpoint` again, as a byo machine needs `node add` after a rebuild anyway.
+`--endpoint` again, as a manual machine needs `node add` after a rebuild anyway.
 
 A public machine has no provider firewall in front of it, as the Hetzner
 servers have, and the kubelet, SSH and Flannel's VXLAN port listen on every
@@ -566,3 +568,19 @@ proves it: from the internet only the mesh port and ping pass, while SSH, the
 kubelet's port and VXLAN pass over the mesh only. The operator chose on
 2026-11-28 to prove the public path by that test and the unit tests, then on
 live with `node mesh` in Plan Mode first, without a rehearsal.
+
+**2026-11-28 — the provisioner `byo` is now `manual`.** The provisioner was
+called `byo`, bring your own, which reads as the operator's own hardware. The
+OVHcloud VPS of part C is a machine kluster does not create either, since the
+operator orders it from OVHcloud's panel and OVHcloud installs it, so it takes
+the same provisioner, and the name no longer fit. `manual` says what the
+provisioner means: a machine that kluster does not create and that the
+operator sets up by hand. Whose hardware it is stays where it was, in the
+site's `provider` (`self-hosted`, `ovhcloud`), and placement reads the profile,
+never the provisioner. The value, kluster's code, its Stage names
+(`manual-check`, `manual-node-settings`, `manual-reset`, `manual-leave`), the
+runbooks and the Node set files changed together, and the text above is
+corrected to match; the Logs keep `byo`, the word of their time. A separate
+`ovh` provisioner was weighed and left for when kluster orders OVHcloud
+machines through its API, as the Elastic nodes Plan may need: until then it
+would do exactly what `manual` does.

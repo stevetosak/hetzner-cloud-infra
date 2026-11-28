@@ -44,7 +44,7 @@ type SiteFirewall struct {
 }
 
 func (SiteFirewall) Name() string    { return "site-firewall" }
-func (SiteFirewall) Runbook() string { return byoRunbook }
+func (SiteFirewall) Runbook() string { return manualRunbook }
 
 // rules is the table's body. Its hash is the table's comment, so the Probe
 // can tell the rules the kernel holds from the ones in the file.
@@ -94,7 +94,7 @@ func (f SiteFirewall) hash() string {
 // changes nothing.
 func (f SiteFirewall) File() string {
 	return `#!/usr/sbin/nft -f
-# Written by kluster (` + byoRunbook + `). A hand change is undone by the next run.
+# Written by kluster (` + manualRunbook + `). A hand change is undone by the next run.
 table inet ` + siteFirewallTable + `
 delete table inet ` + siteFirewallTable + `
 table inet ` + siteFirewallTable + ` {
@@ -105,7 +105,7 @@ table inet ` + siteFirewallTable + ` {
 
 const siteFirewallService = `[Unit]
 Description=kluster site firewall
-Documentation=https://github.com/stevetosak/hetzner-cloud-infra/blob/master/` + byoRunbook + `
+Documentation=https://github.com/stevetosak/hetzner-cloud-infra/blob/master/` + manualRunbook + `
 Wants=network-pre.target
 Before=network-pre.target shutdown.target
 Conflicts=shutdown.target

@@ -22,7 +22,7 @@ sites:
     meshSubnet: 10.101.1.0/24
 `
 
-var tswk1 = NewMachine{Name: "tswk1", Site: "ts1", Provisioner: ProvisionerByo, MeshAddress: netip.MustParseAddr("10.101.1.1")}
+var tswk1 = NewMachine{Name: "tswk1", Site: "ts1", Provisioner: ProvisionerManual, MeshAddress: netip.MustParseAddr("10.101.1.1")}
 
 func parse(t *testing.T, src string) *Set {
 	t.Helper()
@@ -50,7 +50,7 @@ func TestWithMachineStartsTheSectionAtTheEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry := "  tswk1: {site: ts1, provisioner: byo, meshAddress: 10.101.1.1}"
+	entry := "  tswk1: {site: ts1, provisioner: manual, meshAddress: 10.101.1.1}"
 	if !strings.HasSuffix(string(out), "machines:\n"+entry+"\n") {
 		t.Errorf("the section is not at the end:\n%s", out)
 	}
@@ -59,7 +59,7 @@ func TestWithMachineStartsTheSectionAtTheEnd(t *testing.T) {
 		t.Errorf("a line other than the new section changed:\n%s", rest)
 	}
 	m, ok := parse(t, string(out)).Mesh().Machine("tswk1")
-	if !ok || m.Provisioner != ProvisionerByo || m.Site.Name != "ts1" || m.Address != tswk1.MeshAddress {
+	if !ok || m.Provisioner != ProvisionerManual || m.Site.Name != "ts1" || m.Address != tswk1.MeshAddress {
 		t.Errorf("read back %+v, %v", m, ok)
 	}
 }
@@ -90,7 +90,7 @@ func TestWithMachineAddsAfterTheLastEntry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry := "  tswk1: {site: ts1, provisioner: byo, meshAddress: 10.101.1.1}"
+	entry := "  tswk1: {site: ts1, provisioner: manual, meshAddress: 10.101.1.1}"
 	if !strings.Contains(string(out), "meshAddress: 10.101.0.1\n"+entry+"\n# after the section\n") {
 		t.Errorf("the entry is not after the last one:\n%s", out)
 	}
@@ -100,7 +100,7 @@ func TestWithMachineAddsAfterTheLastEntry(t *testing.T) {
 }
 
 func TestWithMachineRefuses(t *testing.T) {
-	machines := sitesWithSubnets + "machines:\n  tswk1: {site: ts1, provisioner: byo, meshAddress: 10.101.1.1}\n"
+	machines := sitesWithSubnets + "machines:\n  tswk1: {site: ts1, provisioner: manual, meshAddress: 10.101.1.1}\n"
 	for name, tc := range map[string]struct {
 		src  string
 		m    NewMachine
@@ -108,8 +108,8 @@ func TestWithMachineRefuses(t *testing.T) {
 	}{
 		"declared":     {machines, tswk1, "already declares machine tswk1"},
 		"flow section": {sitesWithSubnets + "machines: {}\n", tswk1, "not a block mapping with entries; add machine tswk1 by hand"},
-		"invalid":      {sitesWithSubnets, NewMachine{Name: "tswk1", Site: "hel1", Provisioner: ProvisionerByo, MeshAddress: netip.MustParseAddr("10.101.0.9")}, "site hel1 holds only the Hetzner servers"},
-		"second on site": {machines, NewMachine{Name: "tswk2", Site: "ts1", Provisioner: ProvisionerByo, MeshAddress: netip.MustParseAddr("10.101.1.2")},
+		"invalid":      {sitesWithSubnets, NewMachine{Name: "tswk1", Site: "hel1", Provisioner: ProvisionerManual, MeshAddress: netip.MustParseAddr("10.101.0.9")}, "site hel1 holds only the Hetzner servers"},
+		"second on site": {machines, NewMachine{Name: "tswk2", Site: "ts1", Provisioner: ProvisionerManual, MeshAddress: netip.MustParseAddr("10.101.1.2")},
 			"can hold only one"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -120,7 +120,7 @@ func TestWithMachineRefuses(t *testing.T) {
 	}
 }
 
-// node remove of a byo machine takes out exactly its entry, in either style,
+// node remove of a manual machine takes out exactly its entry, in either style,
 // and every other line stays, the comments included.
 func TestWithoutMachineRemovesOnlyTheEntry(t *testing.T) {
 	head := sitesWithSubnets + `machines:
@@ -136,8 +136,8 @@ mesh:
   relay: k8s-cp
 `
 	for name, entry := range map[string]string{
-		"flow":  "  tswk1: {site: ts1, provisioner: byo, meshAddress: 10.101.1.1} # the box\n",
-		"block": "  tswk1:\n    site: ts1\n    provisioner: byo\n    # its address\n    meshAddress: 10.101.1.1\n",
+		"flow":  "  tswk1: {site: ts1, provisioner: manual, meshAddress: 10.101.1.1} # the box\n",
+		"block": "  tswk1:\n    site: ts1\n    provisioner: manual\n    # its address\n    meshAddress: 10.101.1.1\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			out, err := parse(t, head+entry+tail).WithoutMachine("tswk1")
@@ -157,7 +157,7 @@ mesh:
 func TestWithoutMachineRefuses(t *testing.T) {
 	two := sitesWithSubnets + `machines:
   k8s-cp: {site: hel1, provisioner: hcloud, meshAddress: 10.101.0.1}
-  tswk1: {site: ts1, provisioner: byo, meshAddress: 10.101.1.1}
+  tswk1: {site: ts1, provisioner: manual, meshAddress: 10.101.1.1}
 `
 	for name, tc := range map[string]struct {
 		src, machine, want string
@@ -165,8 +165,8 @@ func TestWithoutMachineRefuses(t *testing.T) {
 		"not declared": {two, "tswk2", "declares no machine tswk2"},
 		"no machines":  {sitesWithSubnets, "tswk1", "declares no machine tswk1"},
 		"the relay":    {two + "mesh:\n  relay: k8s-cp\n", "k8s-cp", "is the mesh's relay"},
-		"the only one": {sitesWithSubnets + "machines:\n  tswk1: {site: ts1, provisioner: byo, meshAddress: 10.101.1.1}\n", "tswk1", "the only machine"},
-		"flow section": {sitesWithSubnets + "machines: {k8s-cp: {site: hel1, provisioner: hcloud, meshAddress: 10.101.0.1}, tswk1: {site: ts1, provisioner: byo, meshAddress: 10.101.1.1}}\n", "tswk1", "not a block mapping"},
+		"the only one": {sitesWithSubnets + "machines:\n  tswk1: {site: ts1, provisioner: manual, meshAddress: 10.101.1.1}\n", "tswk1", "the only machine"},
+		"flow section": {sitesWithSubnets + "machines: {k8s-cp: {site: hel1, provisioner: hcloud, meshAddress: 10.101.0.1}, tswk1: {site: ts1, provisioner: manual, meshAddress: 10.101.1.1}}\n", "tswk1", "not a block mapping"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := parse(t, tc.src).WithoutMachine(tc.machine); err == nil || !strings.Contains(err.Error(), tc.want) {

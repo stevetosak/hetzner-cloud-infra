@@ -10,7 +10,7 @@ import (
 	"github.com/stevetosak/hetzner-cloud-infra/tools/kluster/internal/nodeset"
 )
 
-// endpointMesh has a Hetzner server, a byo machine behind NAT and one on a
+// endpointMesh has a Hetzner server, a manual machine behind NAT and one on a
 // public site.
 const endpointMesh = `sites:
   hel1: {provider: hcloud, reliability: high, reach: public, meshSubnet: 10.101.0.0/24}
@@ -18,8 +18,8 @@ const endpointMesh = `sites:
   de1: {provider: ovhcloud, reliability: high, reach: public, meshSubnet: 10.101.2.0/24}
 machines:
   k8s-cp: {site: hel1, provisioner: hcloud, meshAddress: 10.101.0.1}
-  ts1-wk1: {site: ts1, provisioner: byo, meshAddress: 10.101.1.1}
-  de1-wk1: {site: de1, provisioner: byo, meshAddress: 10.101.2.1}
+  ts1-wk1: {site: ts1, provisioner: manual, meshAddress: 10.101.1.1}
+  de1-wk1: {site: de1, provisioner: manual, meshAddress: 10.101.2.1}
 `
 
 func TestEndpointsPutThenAll(t *testing.T) {
@@ -127,7 +127,7 @@ func TestCheckEndpoints(t *testing.T) {
 	m := set.Mesh()
 	public := netip.MustParseAddr("203.0.113.7")
 	if err := CheckEndpoints(map[string]netip.Addr{"de1-wk1": public}, m); err != nil {
-		t.Errorf("a byo machine on a public site: %v", err)
+		t.Errorf("a manual machine on a public site: %v", err)
 	}
 	if err := CheckEndpoints(nil, m); err != nil {
 		t.Errorf("no endpoint: %v", err)

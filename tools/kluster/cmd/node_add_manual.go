@@ -27,46 +27,46 @@ import (
 	"github.com/stevetosak/hetzner-cloud-infra/tools/kluster/internal/workerset"
 )
 
-// byoRelease is the Ubuntu release of the Hetzner image the Workers run
+// manualRelease is the Ubuntu release of the Hetzner image the Workers run
 // (infra/workers/variables.tf, a test compares them): the packages kluster
 // pins are built for it, so a machine the operator installs runs it too.
-const byoRelease = "24.04"
+const manualRelease = "24.04"
 
-// byoNameservers are the pods' resolvers on a byo machine: two public
+// manualNameservers are the pods' resolvers on a manual machine: two public
 // providers, the ones a Node VM's cloud-init data names
 // (docs/runbook/build-a-node-vm-on-a-self-hosted-site.md). Never a site's
 // router: the site firewall drops pod traffic to private addresses.
-var byoNameservers = []string{"1.1.1.1", "9.9.9.9"}
+var manualNameservers = []string{"1.1.1.1", "9.9.9.9"}
 
-// excludeFromLoadBalancers keeps a byo machine out of every cloud load
+// excludeFromLoadBalancers keeps a manual machine out of every cloud load
 // balancer's targets; its kubelet registers it.
 const excludeFromLoadBalancers = "node.kubernetes.io/exclude-from-external-load-balancers"
 
 // fingerprint is a SHA256 host key fingerprint as `ssh-keygen -lf` prints it.
 var fingerprint = regexp.MustCompile(`^SHA256:[A-Za-z0-9+/]{43}$`)
 
-// byoAdd is node add of a machine the operator installed: the first run
+// manualAdd is node add of a machine the operator installed: the first run
 // declares it in the Node set, the second builds it.
-func byoAdd(ctx context.Context, a *app, name string) error {
+func manualAdd(ctx context.Context, a *app, name string) error {
 	set, err := a.nodeSet()
 	if err != nil {
 		return err
 	}
 	m, declared := set.Mesh().Machine(name)
 	if !declared {
-		return a.declareByo(ctx, set, name, nodeAddFlags.site)
+		return a.declareManual(ctx, set, name, nodeAddFlags.site)
 	}
 	if s := nodeAddFlags.site; s != "" && s != m.Site.Name {
 		return fmt.Errorf("%s declares %s on site %s, not %s: --site only fills a new entry", set.Path, name, m.Site.Name, s)
 	}
-	return a.buildByo(ctx, set, m)
+	return a.buildManual(ctx, set, m)
 }
 
-// byoEndpoint is the public address the mesh dials a byo machine at:
+// manualEndpoint is the public address the mesh dials a manual machine at:
 // --endpoint, else the --bootstrap address when that is public. A machine
 // behind NAT dials out and has none. The zero address means this run gives
 // none, so the one kube-system/mesh-endpoints holds stays.
-func byoEndpoint(site nodeset.Site, endpoint, bootstrap string) (netip.Addr, error) {
+func manualEndpoint(site nodeset.Site, endpoint, bootstrap string) (netip.Addr, error) {
 	if site.Reach != "public" {
 		if endpoint != "" {
 			return netip.Addr{}, fmt.Errorf("--endpoint: site %s has reach %s, so its machines dial out and have no endpoint", site.Name, site.Reach)
@@ -129,11 +129,11 @@ func putEndpoint(ctx context.Context, store meshstore.EndpointStore, name string
 	return nil
 }
 
-// declareByo writes a new byo machine's entry into the Node set, on top of a
+// declareManual writes a new manual machine's entry into the Node set, on top of a
 // file git holds, so the commit the operator makes is exactly that entry.
-func (a *app) declareByo(ctx context.Context, set *nodeset.Set, name, siteName string) error {
+func (a *app) declareManual(ctx context.Context, set *nodeset.Set, name, siteName string) error {
 	if siteName == "" {
-		return fmt.Errorf("%s declares no machine %s: --site names the site of a new byo machine", set.Path, name)
+		return fmt.Errorf("%s declares no machine %s: --site names the site of a new manual machine", set.Path, name)
 	}
 	if err := a.checkNotHcloudName(name); err != nil {
 		return err
@@ -149,12 +149,12 @@ func (a *app) declareByo(ctx context.Context, set *nodeset.Set, name, siteName s
 	if err != nil {
 		return err
 	}
-	nm := nodeset.NewMachine{Name: name, Site: siteName, Provisioner: nodeset.ProvisionerByo, MeshAddress: addr}
+	nm := nodeset.NewMachine{Name: name, Site: siteName, Provisioner: nodeset.ProvisionerManual, MeshAddress: addr}
 	updated, err := set.WithMachine(nm)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(a.out, "%s declares no machine %s: its entry comes first — site %s, provisioner byo, mesh address %s\n",
+	fmt.Fprintf(a.out, "%s declares no machine %s: its entry comes first — site %s, provisioner manual, mesh address %s\n",
 		set.Path, name, siteName, addr)
 	fmt.Fprint(a.out, filediff.Unified(set.Path, string(set.Bytes()), string(updated)))
 	if !a.mode.Apply {
@@ -167,7 +167,7 @@ func (a *app) declareByo(ctx context.Context, set *nodeset.Set, name, siteName s
 			return err
 		}
 		got, ok := back.Mesh().Machine(name)
-		if !ok || got.Site.Name != siteName || got.Provisioner != nodeset.ProvisionerByo || got.Address != addr {
+		if !ok || got.Site.Name != siteName || got.Provisioner != nodeset.ProvisionerManual || got.Address != addr {
 			return fmt.Errorf("read back: %s does not hold the entry written for %s", set.Path, name)
 		}
 		return nil
@@ -183,7 +183,7 @@ func (a *app) declareByo(ctx context.Context, set *nodeset.Set, name, siteName s
 	return nil
 }
 
-// checkNotHcloudName refuses a byo machine with the name of the Control
+// checkNotHcloudName refuses a manual machine with the name of the Control
 // Plane or of a Worker of the Worker set.
 func (a *app) checkNotHcloudName(name string) error {
 	path, err := a.workerSetPath()
@@ -195,16 +195,16 @@ func (a *app) checkNotHcloudName(name string) error {
 		return err
 	}
 	if _, ok := workers.Get(name); ok {
-		return fmt.Errorf("%s declares a Hetzner Worker %s: a byo machine needs another name", path, name)
+		return fmt.Errorf("%s declares a Hetzner Worker %s: a manual machine needs another name", path, name)
 	}
 	return nil
 }
 
-// buildByo builds a declared byo machine and joins it. Live reaches the
+// buildManual builds a declared manual machine and joins it. Live reaches the
 // Control Plane through WireGuard; a rehearsal opens bootstrap SSH on both
 // firewalls, because the mesh changes every Hetzner server too.
-func (a *app) buildByo(ctx context.Context, set *nodeset.Set, m nodeset.Machine) error {
-	endpoint, err := byoEndpoint(m.Site, nodeAddFlags.endpoint, nodeAddFlags.bootstrap)
+func (a *app) buildManual(ctx context.Context, set *nodeset.Set, m nodeset.Machine) error {
+	endpoint, err := manualEndpoint(m.Site, nodeAddFlags.endpoint, nodeAddFlags.bootstrap)
 	if err != nil {
 		return err
 	}
@@ -219,26 +219,26 @@ func (a *app) buildByo(ctx context.Context, set *nodeset.Set, m nodeset.Machine)
 		defer closeCP()
 		if cp == nil {
 			fmt.Fprintln(a.out, "Plan Mode: the Control Plane was not reached, so nothing is checked; --apply opens bootstrap SSH and reads it")
-			return a.planByo(ctx, m, endpoint)
+			return a.planManual(ctx, m, endpoint)
 		}
-		ca, err := a.preflightByo(ctx, set, m, cp, endpoint)
+		ca, err := a.preflightManual(ctx, set, m, cp, endpoint)
 		if err != nil {
 			return err
 		}
 		if !a.mode.Apply {
-			return a.planByo(ctx, m, endpoint)
+			return a.planManual(ctx, m, endpoint)
 		}
-		b := &byoBuild{a: a, m: m, cp: cp, ca: ca, bootstrap: nodeAddFlags.bootstrap, hostKey: nodeAddFlags.hostKey, endpoint: endpoint}
+		b := &manualBuild{a: a, m: m, cp: cp, ca: ca, bootstrap: nodeAddFlags.bootstrap, hostKey: nodeAddFlags.hostKey, endpoint: endpoint}
 		return b.run(ctx)
 	})
 }
 
-// preflightByo refuses a build that cannot work, before anything changes:
+// preflightManual refuses a build that cannot work, before anything changes:
 // a Node of the cluster that has not joined the mesh, a Hetzner firewall
 // that keeps the mesh port closed, another Node by the machine's name, or a
 // machine on a public site with no endpoint. It returns the sha256 of the
 // cluster's CA.
-func (a *app) preflightByo(ctx context.Context, set *nodeset.Set, m nodeset.Machine, cp *stage.Host, endpoint netip.Addr) (string, error) {
+func (a *app) preflightManual(ctx context.Context, set *nodeset.Set, m nodeset.Machine, cp *stage.Host, endpoint netip.Addr) (string, error) {
 	k := kube.Kubectl{Exec: cp.Exec}
 	nodes, err := k.Nodes(ctx)
 	if err != nil {
@@ -259,7 +259,7 @@ func (a *app) preflightByo(ctx context.Context, set *nodeset.Set, m nodeset.Mach
 		case err != nil:
 			errs = append(errs, err)
 		case !open:
-			errs = append(errs, fmt.Errorf("%s admits no UDP %d: a byo machine reaches no Hetzner server over the mesh; set allow_mesh_udp in a committed infra/shared/terraform.tfvars (infra/README.md#the-mesh-port)",
+			errs = append(errs, fmt.Errorf("%s admits no UDP %d: a manual machine reaches no Hetzner server over the mesh; set allow_mesh_udp in a committed infra/shared/terraform.tfvars (infra/README.md#the-mesh-port)",
 				fw.Name, mesh.Port))
 		default:
 			fmt.Fprintf(a.out, "read back: %s admits UDP %d\n", fw.Name, mesh.Port)
@@ -276,7 +276,7 @@ func (a *app) preflightByo(ctx context.Context, set *nodeset.Set, m nodeset.Mach
 }
 
 // checkMeshMembers refuses while a Node of the cluster is not a joined
-// machine of the mesh: a byo machine reaches every other Node only over
+// machine of the mesh: a manual machine reaches every other Node only over
 // wg-mesh, so each needs a peer for it.
 func checkMeshMembers(nodes []kube.Node, m *nodeset.Mesh, entries map[string]meshstore.Entry, self string) error {
 	var missing []string
@@ -291,7 +291,7 @@ func checkMeshMembers(nodes []kube.Node, m *nodeset.Mesh, entries map[string]mes
 	}
 	if len(missing) > 0 {
 		slices.Sort(missing)
-		return fmt.Errorf("the Nodes %v have not joined the mesh, and a byo machine reaches the cluster only over it: declare them in the Node set's machines and run kluster node mesh --apply first",
+		return fmt.Errorf("the Nodes %v have not joined the mesh, and a manual machine reaches the cluster only over it: declare them in the Node set's machines and run kluster node mesh --apply first",
 			missing)
 	}
 	return nil
@@ -308,20 +308,20 @@ func checkOwnNode(nodes []kube.Node, m nodeset.Machine) error {
 	return nil
 }
 
-// byoKubelet is the kubelet of a byo machine: its mesh address, its own
+// manualKubelet is the kubelet of a manual machine: its mesh address, its own
 // providerID, no cloud provider to wait for, the best-effort taint at
 // registration on such a site, and no cloud load balancer (ADR 0016).
-func byoKubelet(m nodeset.Machine) stages.KubeletArgs {
+func manualKubelet(m nodeset.Machine) stages.KubeletArgs {
 	k := stages.KubeletArgs{NodeIP: m.Address.String(), ProviderID: m.ProviderID(), Labels: []string{excludeFromLoadBalancers + "=true"},
-		ResolvConf: stages.ByoResolvConf}
+		ResolvConf: stages.ManualResolvConf}
 	if t, ok := m.Site.Taint(); ok {
 		k.Taints = []string{t.String()}
 	}
 	return k
 }
 
-// byoBuild is one build of a byo machine under --apply.
-type byoBuild struct {
+// manualBuild is one build of a manual machine under --apply.
+type manualBuild struct {
 	a         *app
 	m         nodeset.Machine
 	cp        *stage.Host
@@ -331,13 +331,13 @@ type byoBuild struct {
 	endpoint  netip.Addr // from --endpoint or --bootstrap; zero keeps the stored one
 }
 
-func (b *byoBuild) opts() stage.Options { return stage.Options{Apply: true, Out: b.a.out} }
+func (b *manualBuild) opts() stage.Options { return stage.Options{Apply: true, Out: b.a.out} }
 
 // run builds the machine. Every Stage whose Probe says done is skipped, so a
 // run that stopped resumes: at the bootstrap address until the machine's key
 // is pinned at its mesh address, then through the jump, where every Stage is
 // checked again.
-func (b *byoBuild) run(ctx context.Context) error {
+func (b *manualBuild) run(ctx context.Context) error {
 	a, m := b.a, b.m
 	endpoints := meshstore.EndpointConfigMap{Client: kube.Kubectl{Exec: b.cp.Exec}}
 	if err := putEndpoint(ctx, endpoints, m.Name, b.endpoint, a.out); err != nil {
@@ -381,14 +381,14 @@ func (b *byoBuild) run(ctx context.Context) error {
 // hostStages are the machine's own runbook steps: the check, the base host,
 // the Kubernetes packages with its kubelet, and the settings kluster takes
 // over from the machine's installer.
-func (b *byoBuild) hostStages() []stage.Stage {
+func (b *manualBuild) hostStages() []stage.Stage {
 	c := b.a.cfg
 	return []stage.Stage{
-		stages.ByoCheck{Node: b.m.Name, Release: byoRelease, ClusterCA: b.ca},
+		stages.ManualCheck{Node: b.m.Name, Release: manualRelease, ClusterCA: b.ca},
 		stages.BaseHost{User: c.Node.User, KeepUserKeys: true, Containerd: c.Versions.Containerd, Runc: c.Versions.Runc},
 		stages.KubePrep{Version: c.Versions.Kubernetes, Endpoint: c.ControlPlane.Endpoint, EndpointIP: c.ControlPlane.PrivateIP,
-			Kubelet: byoKubelet(b.m), HoldCNI: true},
-		stages.ByoNodeSettings{Nameservers: byoNameservers},
+			Kubelet: manualKubelet(b.m), HoldCNI: true},
+		stages.ManualNodeSettings{Nameservers: manualNameservers},
 	}
 }
 
@@ -396,7 +396,7 @@ func (b *byoBuild) hostStages() []stage.Stage {
 // address: the first login, the host key rotation, the host Stages and the
 // mesh. It ends when the jump reaches the machine and its key is pinned at
 // its mesh address.
-func (b *byoBuild) bootstrapBuild(ctx context.Context) error {
+func (b *manualBuild) bootstrapBuild(ctx context.Context) error {
 	a, m := b.a, b.m
 	h, err := b.firstLogin(ctx)
 	if err != nil {
@@ -426,7 +426,7 @@ func (b *byoBuild) bootstrapBuild(ctx context.Context) error {
 // firstLogin logs in at the bootstrap address. The first time, the host key
 // must have the fingerprint the operator read on the console, and is pinned;
 // a run that resumes finds it pinned. sudo must work without a password.
-func (b *byoBuild) firstLogin(ctx context.Context) (*stage.Host, error) {
+func (b *manualBuild) firstLogin(ctx context.Context) (*stage.Host, error) {
 	if b.bootstrap == "" {
 		return nil, fmt.Errorf("%s has no key pinned at its mesh address %s yet, so the first login needs --bootstrap <its address> and --host-key <SHA256:…>, both read on its console",
 			b.m.Name, b.m.Address)
@@ -473,7 +473,7 @@ func (b *byoBuild) firstLogin(ctx context.Context) (*stage.Host, error) {
 
 // dialBootstrap logs in at the bootstrap address as node.user with sudo,
 // verified by cb, or by kluster's pins when cb is nil.
-func (b *byoBuild) dialBootstrap(ctx context.Context, cb ssh.HostKeyCallback) (*remote.Client, error) {
+func (b *manualBuild) dialBootstrap(ctx context.Context, cb ssh.HostKeyCallback) (*remote.Client, error) {
 	if cb == nil {
 		var err error
 		if cb, err = b.a.pins.Callback(); err != nil {
@@ -492,7 +492,7 @@ func (b *byoBuild) dialBootstrap(ctx context.Context, cb ssh.HostKeyCallback) (*
 // pinMeshAddress proves the jump: the machine answers at its mesh address,
 // through the Control Plane, with the key pinned at its bootstrap address,
 // and only then is that key pinned at the mesh address.
-func (b *byoBuild) pinMeshAddress(ctx context.Context, bootstrap string) error {
+func (b *manualBuild) pinMeshAddress(ctx context.Context, bootstrap string) error {
 	keys, err := b.a.pins.Keys(bootstrap)
 	if err != nil {
 		return err
@@ -516,7 +516,7 @@ func (b *byoBuild) pinMeshAddress(ctx context.Context, bootstrap string) error {
 // and the bootstrap address no longer takes SSH. Then the pin at the
 // bootstrap address goes, because that address can belong to another device
 // later.
-func (b *byoBuild) proveClosed(ctx context.Context) error {
+func (b *manualBuild) proveClosed(ctx context.Context) error {
 	c, err := b.a.jumpClient(ctx, b.cp, b.m, nil)
 	if err != nil {
 		return fmt.Errorf("after the site firewall, the jump to %s fails: on its console, systemctl stop kluster-site-firewall: %w", b.m.Name, err)
@@ -539,8 +539,8 @@ func (b *byoBuild) proveClosed(ctx context.Context) error {
 	return nil
 }
 
-// planByo prints a byo build in Plan Mode.
-func (a *app) planByo(ctx context.Context, m nodeset.Machine, endpoint netip.Addr) error {
+// planManual prints a manual build in Plan Mode.
+func (a *app) planManual(ctx context.Context, m nodeset.Machine, endpoint netip.Addr) error {
 	switch {
 	case endpoint.IsValid():
 		fmt.Fprintf(a.out, "Plan Mode: --apply first writes the endpoint %s of %s to %s/%s, unless it holds it\n",
@@ -551,7 +551,7 @@ func (a *app) planByo(ctx context.Context, m nodeset.Machine, endpoint netip.Add
 	fmt.Fprintf(a.out, "Plan Mode: --apply logs in to %s at --bootstrap with the --host-key fingerprint, or through %s once its key is pinned at %s, and runs:\n",
 		m.Name, a.cfg.ControlPlane.Name, m.Address)
 	c := a.cfg
-	host := (&byoBuild{a: a, m: m}).hostStages()
+	host := (&manualBuild{a: a, m: m}).hostStages()
 	machine := slices.Concat([]stage.Stage{host[0], stages.RotateHostKey{}}, host[1:], meshJoinStages(false))
 	if err := stage.PlanNew(ctx, machine, m.Name, a.out); err != nil {
 		return err
@@ -578,7 +578,7 @@ type jumpHost interface {
 	DialContext(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
-// jumpClient logs in to a byo machine at its mesh address through the
+// jumpClient logs in to a manual machine at its mesh address through the
 // Control Plane's session, as node.user with sudo, verified by cb, or by
 // kluster's pins when cb is nil.
 func (a *app) jumpClient(ctx context.Context, cp *stage.Host, m nodeset.Machine, cb ssh.HostKeyCallback) (*remote.Client, error) {
@@ -601,7 +601,7 @@ func (a *app) jumpClient(ctx context.Context, cp *stage.Host, m nodeset.Machine,
 	return remote.DialVia(wait, jump.DialContext, m.Address.String(), remote.Config{User: a.cfg.Node.User, Auth: auth, HostKeyCallback: cb, Sudo: true})
 }
 
-// dialJump reaches a byo machine for a Stage: through the Control Plane, at
+// dialJump reaches a manual machine for a Stage: through the Control Plane, at
 // its mesh address, verified only by kluster's pins.
 func (a *app) dialJump(ctx context.Context, cp *stage.Host, m nodeset.Machine) (*stage.Host, func(), error) {
 	if ok, err := a.pins.Has(m.Address.String()); err != nil {

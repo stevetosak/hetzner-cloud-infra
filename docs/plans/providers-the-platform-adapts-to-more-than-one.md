@@ -82,8 +82,9 @@ binary exits without Hetzner's metadata service, so its DaemonSet gets an
 affinity that keeps it on Hetzner servers.
 
 Nodes come and go through one command set, `kluster node add|remove|list|replace`,
-with a provisioner per provider: Terraform for Hetzner, and "bring your own"
-for a machine the operator sets up. A bring-your-own machine is reached once at
+with a provisioner per provider: Terraform for Hetzner, and `manual` for a
+machine the operator sets up by hand, on the operator's own hardware or on a
+rented server. A manual machine is reached once at
 its own address, with its host key checked against the provider's console, and
 after that only through the hub. A dead node, NotReady for 20 minutes, is
 removed automatically on any provider: a controller in the cluster gives it
@@ -140,7 +141,7 @@ then brought back by `kluster node add`.
       behind the switch `allow_mesh_udp`, off by default, and the join checks
       for an overlapping LAN and the link MTU
       ([Join the mesh](../runbook/workers.md#join-the-mesh)). A machine outside
-      Hetzner joins once the bring-your-own step below exists. Merged on
+      Hetzner joins once the step below that builds a manual machine exists. Merged on
       2026-11-18 and proven by unit tests and a WireGuard test in network
       namespaces; it has not run on a cluster.
 - [x] The mesh catalog in Git: a CronJob sends the full `mesh-peers` store to a
@@ -164,31 +165,31 @@ then brought back by `kluster node add`.
       ([the CSI driver](../runbook/control-plane.md#8c-the-csi-driver)). Live
       since 2026-11-22: the classes changed in place, and a test claim got a
       volume whose PV requires `hel1`, which was deleted with its claim.
-- [x] Bring-your-own nodes in kluster: the `byo` provisioner, the kubelet
+- [x] Manual nodes in kluster: the `manual` provisioner, the kubelet
       settings above, the best-effort taint at registration, the bootstrap with a
       console-checked host key, and a ready check that no longer waits for an
       `hcloud://` providerID
-      ([Add a bring-your-own machine](../runbook/workers.md#add-a-bring-your-own-machine)).
+      ([Add a manual machine](../runbook/workers.md#add-a-manual-machine)).
       Each machine of the Node set's `machines` section names its provisioner;
-      kluster reaches a byo machine by an SSH jump through the Control Plane
+      kluster reaches a manual machine by an SSH jump through the Control Plane
       once it has joined the mesh, and closes it with a site firewall that
       takes new connections only from `wg-mesh` and keeps its pods off the
       LAN. Flannel gets a second `--iface-regex` for `wg-mesh`, in Git only
       ([ADR 0016, Amendment 2026-11-23](../adr/0016-every-provider-is-a-set-of-capabilities-and-workers-of-any-provider-join-as-equals.md#amendments)).
       Built on 2026-11-23 and proven by unit tests, the site firewall in network
       namespaces and the jump against an SSH server in the test process; no
-      byo machine has been built yet.
-- [x] `node remove` and `node replace` for a byo machine: drain, delete the
+      manual machine has been built yet.
+- [x] `node remove` and `node replace` for a manual machine: drain, delete the
       Node, `kubeadm reset` over the jump, its key out of `mesh-peers` and its
       entry out of the Node set, then the mesh without it
-      ([Take a bring-your-own machine out](../runbook/workers.md#take-a-bring-your-own-machine-out)).
+      ([Take a manual machine out](../runbook/workers.md#take-a-manual-machine-out)).
       `node remove` is one run and leaves the machine as after its install:
       the pod network's leftovers, the site firewall and `wg-mesh` with its
       key go too, so it can join another cluster without a reinstall.
       `--unreachable` takes out a machine kluster cannot log in to, and
       `node replace` rebuilds the machine in place
       ([ADR 0016, Amendment 2026-11-24](../adr/0016-every-provider-is-a-set-of-capabilities-and-workers-of-any-provider-join-as-equals.md#amendments)).
-      Built on 2026-11-24 and proven by unit tests; no byo machine has left a
+      Built on 2026-11-24 and proven by unit tests; no manual machine has left a
       cluster yet.
 - [x] Placement: the required affinities on capabilities (PostgreSQL, Envoy,
       Stalwart), the preferred zone of the data for apps with PostgreSQL, and
@@ -224,7 +225,7 @@ then brought back by `kluster node add`.
       self-hosted site until it builds the LAN routes. Proxmox over Incus for
       its maturity and web UI. Proven on 2026-11-25 and 2026-11-26: one full
       memory-test pass, then 24 hours idle with no machine-check error and none
-      of 84,377 pings to the gateway lost, and the four byo-check checks by hand
+      of 84,377 pings to the gateway lost, and the four checks of the Stage manual-check, run by hand
       in the VM `ts1-wk1`. The operator reaches the host and the VM from
       outside the site through Tailscale on the host.
 - [x] Rehearsal: `rehearsal.tfvars` moves off `cx23` to a type in stock, the
@@ -246,12 +247,12 @@ then brought back by `kluster node add`.
       DaemonSet on every node, and the four Hetzner machines join `wg-mesh`
       on live (`kluster node mesh`, which has not run on its own yet). Before
       the join, the two settings the rehearsal found are taken from the VM's
-      installer by the Stage **byo-node-settings** (decided on 2026-11-28 over
+      installer by the Stage **manual-node-settings** (decided on 2026-11-28 over
       cloud-init data in Proxmox, which only that site would carry): pods get
       kluster's own resolver file, with public resolvers and no search domain,
       and cloud-init is turned off after the build, so a boot no longer drops
       the Control Plane endpoint from `/etc/hosts`
-      ([Add a bring-your-own machine](../runbook/workers.md#add-a-bring-your-own-machine)).
+      ([Add a manual machine](../runbook/workers.md#add-a-manual-machine)).
       Done on 2026-11-28
       ([Log](../logs/2026-11-28-a-self-hosted-node-joined-live-from-behind-nat-and-passed-the-three-checks.md)):
       `ts1-wk1` joined live with its profile and taint and passed the three

@@ -15,20 +15,20 @@ import (
 	"github.com/stevetosak/hetzner-cloud-infra/tools/kluster/internal/nodeset"
 )
 
-const byoNodeSet = meshNodeSet + "  tswk1: {site: ts1, provisioner: byo, meshAddress: 10.101.1.1}\n"
+const manualNodeSet = meshNodeSet + "  tswk1: {site: ts1, provisioner: manual, meshAddress: 10.101.1.1}\n"
 
 func TestProvisionerFor(t *testing.T) {
-	set := parseMeshSet(t, byoNodeSet)
+	set := parseMeshSet(t, manualNodeSet)
 	for _, c := range []struct {
 		name, asked, want, err string
 	}{
-		{"tswk1", "", "byo", ""},
-		{"tswk1", "byo", "byo", ""},
+		{"tswk1", "", "manual", ""},
+		{"tswk1", "manual", "manual", ""},
 		{"k8swk1", "", "hcloud", ""},
 		{"k8swk4", "", "hcloud", ""},
-		{"tswk2", "byo", "byo", ""},
-		{"tswk1", "hcloud", "", "declares tswk1 with provisioner byo, not hcloud"},
-		{"tswk2", "ovh", "", `provisioner "ovh" is not one of [byo hcloud]`},
+		{"tswk2", "manual", "manual", ""},
+		{"tswk1", "hcloud", "", "declares tswk1 with provisioner manual, not hcloud"},
+		{"tswk2", "ovh", "", `provisioner "ovh" is not one of [hcloud manual]`},
 	} {
 		p, kind, err := provisionerFor(set, c.name, c.asked)
 		if c.err != "" {
@@ -50,10 +50,10 @@ func TestAddFlagsBelongToOneProvisioner(t *testing.T) {
 		err  string
 	}{
 		{addFlags{serverType: "cpx22"}, "hcloud", ""},
-		{addFlags{site: "ts1", bootstrap: "192.168.1.5", hostKey: "SHA256:x"}, "byo", ""},
-		{addFlags{serverType: "cpx22"}, "byo", "--server-type: not a flag of provisioner byo"},
+		{addFlags{site: "ts1", bootstrap: "192.168.1.5", hostKey: "SHA256:x"}, "manual", ""},
+		{addFlags{serverType: "cpx22"}, "manual", "--server-type: not a flag of provisioner manual"},
 		{addFlags{site: "ts1", hostKey: "SHA256:x"}, "hcloud", "--host-key, --site: not a flag of provisioner hcloud"},
-		{addFlags{bootstrap: "203.0.113.7", endpoint: "203.0.113.7"}, "byo", ""},
+		{addFlags{bootstrap: "203.0.113.7", endpoint: "203.0.113.7"}, "manual", ""},
 		{addFlags{endpoint: "203.0.113.7"}, "hcloud", "--endpoint: not a flag of provisioner hcloud"},
 	} {
 		err := c.f.check(c.kind)
@@ -63,7 +63,7 @@ func TestAddFlagsBelongToOneProvisioner(t *testing.T) {
 	}
 }
 
-func TestByoEndpoint(t *testing.T) {
+func TestManualEndpoint(t *testing.T) {
 	nat := nodeset.Site{Name: "ts1", Reach: "nat"}
 	public := nodeset.Site{Name: "de1", Reach: "public"}
 	for name, c := range map[string]struct {
@@ -82,7 +82,7 @@ func TestByoEndpoint(t *testing.T) {
 		"public, a bad bootstrap":    {site: public, bootstrap: "nonsense"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, err := byoEndpoint(c.site, c.endpoint, c.bootstrap)
+			got, err := manualEndpoint(c.site, c.endpoint, c.bootstrap)
 			if c.err != "" {
 				if err == nil || !strings.Contains(err.Error(), c.err) {
 					t.Fatalf("got %v, %v; want %q", got, err, c.err)
@@ -140,7 +140,7 @@ func TestPutEndpoint(t *testing.T) {
 }
 
 func TestCheckMeshMembers(t *testing.T) {
-	m := parseMeshSet(t, byoNodeSet).Mesh()
+	m := parseMeshSet(t, manualNodeSet).Mesh()
 	joined := map[string]meshstore.Entry{"k8s-cp": {}, "k8swk1": {}, "k8swk2": {}}
 	nodes := func(names ...string) []kube.Node {
 		var n []kube.Node
@@ -160,7 +160,7 @@ func TestCheckMeshMembers(t *testing.T) {
 }
 
 func TestCheckOwnNode(t *testing.T) {
-	m, _ := parseMeshSet(t, byoNodeSet).Mesh().Machine("tswk1")
+	m, _ := parseMeshSet(t, manualNodeSet).Mesh().Machine("tswk1")
 	if err := checkOwnNode([]kube.Node{{Name: "tswk1", ProviderID: "kluster://ts1/tswk1"}}, m); err != nil {
 		t.Errorf("its own Node: %v", err)
 	}
@@ -169,9 +169,9 @@ func TestCheckOwnNode(t *testing.T) {
 	}
 }
 
-func TestByoKubelet(t *testing.T) {
-	m, _ := parseMeshSet(t, byoNodeSet).Mesh().Machine("tswk1")
-	got := byoKubelet(m).String()
+func TestManualKubelet(t *testing.T) {
+	m, _ := parseMeshSet(t, manualNodeSet).Mesh().Machine("tswk1")
+	got := manualKubelet(m).String()
 	want := "KUBELET_EXTRA_ARGS=--node-ip=10.101.1.1 --provider-id=kluster://ts1/tswk1 " +
 		"--register-with-taints=tosak.net/reliability=best-effort:NoSchedule " +
 		"--node-labels=node.kubernetes.io/exclude-from-external-load-balancers=true " +
@@ -180,21 +180,21 @@ func TestByoKubelet(t *testing.T) {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 	m.Site.Reliability = "high"
-	if k := byoKubelet(m); len(k.Taints) != 0 {
+	if k := manualKubelet(m); len(k.Taints) != 0 {
 		t.Errorf("a machine of high reliability registers taints %v", k.Taints)
 	}
 }
 
-// The byo release is the Hetzner image's: the packages kluster pins are
+// The manual release is the Hetzner image's: the packages kluster pins are
 // built for one release.
-func TestByoReleaseIsTheWorkerImages(t *testing.T) {
+func TestManualReleaseIsTheWorkerImages(t *testing.T) {
 	b, err := os.ReadFile("../../../infra/workers/variables.tf")
 	if err != nil {
 		t.Fatal(err)
 	}
 	image := regexp.MustCompile(`(?s)variable "image" \{.*?default\s*=\s*"ubuntu-([0-9.]+)"`).FindSubmatch(b)
-	if image == nil || string(image[1]) != byoRelease {
-		t.Fatalf("infra/workers image %q, byoRelease %s", image, byoRelease)
+	if image == nil || string(image[1]) != manualRelease {
+		t.Fatalf("infra/workers image %q, manualRelease %s", image, manualRelease)
 	}
 }
 
