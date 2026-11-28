@@ -11,8 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dns_check as dc  # noqa: E402
 
 # The policy in projects/mail/httproute.yaml and the id its comment gives.
-POLICY = b"version: STSv1\nmode: testing\nmx: mail.tosak.net\nmax_age: 86400\n"
-POLICY_ID = "4905e08b6a657d5ef7e28f323fee1653"
+POLICY = b"version: STSv1\nmode: enforce\nmx: mail.tosak.net\nmax_age: 86400\n"
+POLICY_ID = "0a301cbab24c70836156f6cab813714f"
 
 TOKENS = ["tokb", "toka", "tokc"]
 MAIL_IP = "203.0.113.25"
@@ -142,7 +142,7 @@ class SesAndPolicy(unittest.TestCase):
     def test_a_policy_must_cover_the_mail_host(self):
         self.assertTrue(dc.policy_faults(POLICY.replace(b"mail.tosak.net", b"mx.tosak.net")))
         self.assertTrue(dc.policy_faults(POLICY.replace(b"mx: mail.tosak.net", b"mx: *.mail.tosak.net")))
-        self.assertTrue(dc.policy_faults(POLICY.replace(b"testing", b"strict")))
+        self.assertTrue(dc.policy_faults(POLICY.replace(b"enforce", b"strict")))
         self.assertTrue(dc.policy_faults(POLICY.replace(b"86400", b"31557601")))
 
 
@@ -175,7 +175,7 @@ class Run(unittest.TestCase):
         self.assertEqual(len(failed(results)), 14)
 
     def test_an_id_that_was_not_changed_with_the_policy_fails(self):
-        changed = POLICY.replace(b"testing", b"enforce")
+        changed = POLICY.replace(b"enforce", b"testing")
         results = dc.run("tosak.net", FakeResolver(zone()), SERVERS, identity(), facts(policy=changed))
         self.assertEqual(failed(results), {"11"})
 
