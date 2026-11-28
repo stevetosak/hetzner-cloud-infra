@@ -339,12 +339,16 @@ Stage done.
 
 `wg-mesh` joins machines at different sites
 ([ADR 0016](../adr/0016-every-provider-is-a-set-of-capabilities-and-workers-of-any-provider-join-as-equals.md)).
-A Node set without `machines` changes nothing. Live has none yet; the rehearsal
-Node set declares the four Hetzner machines, so every rehearsal builds the
-mesh. The mesh Stages first ran on a cluster in the rehearsal of 2026-11-26,
-from `up`, `node add` and `node remove`
-([Log](../logs/2026-11-27-a-self-hosted-node-joined-the-rehearsal-from-behind-nat-and-passed-the-three-checks.md));
-`kluster node mesh` itself has not run yet. Before that, the renderer's unit
+A Node set without `machines` changes nothing. Both Node sets declare the four
+Hetzner machines, so every rehearsal builds the mesh. The mesh Stages first ran
+on a cluster in the rehearsal of 2026-11-26, from `up`, `node add` and
+`node remove`
+([Log](../logs/2026-11-27-a-self-hosted-node-joined-the-rehearsal-from-behind-nat-and-passed-the-three-checks.md)).
+On live, `kluster node mesh --apply` ran by itself for the first time on
+2026-11-28 and took 45 seconds. Each machine got its key in `mesh-peers` and an
+enabled `wg-mesh` with its address, and every Node stayed Ready. The machines
+have no peers yet, because all four stand on `hel1` and a pair at one site
+talks over the site's own network. Before the rehearsal, the renderer's unit
 tests and a WireGuard test in network namespaces were the proof: a direct
 pair, a NAT pair and a relay between two NAT sites, with full-size packets on
 a 1460-byte link.
