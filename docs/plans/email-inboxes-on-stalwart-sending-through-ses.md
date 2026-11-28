@@ -404,9 +404,18 @@ production drill passes its mail phase, the mailboxes `dmarc@tosak.net` and
       both SES APIs. A send to `bounce@simulator.amazonses.com` came back as
       a bounce from SES to port 25, passed SPF, DKIM and DMARC, and was filed
       in the sender's INBOX (Stalwart log).
-- [ ] Report to the operator when the TLS reports show no failures; the
+- [x] Report to the operator when the TLS reports show no failures; the
       operator decides when to change MTA-STS from `testing` to `enforce`, and
       when to raise DMARC above `p=none`.
+      **Done 2026-11-28**: the reports in `dmarc@tosak.net` from 2026-11-15 to
+      2026-11-27, all from Google, held 27 messages from `tosak.net` that
+      passed DMARC (SES with DKIM and SPF, and a daily forward inside Google
+      with DKIM only) and 29 TLS sessions with no failure. The operator chose
+      `enforce` with `max_age` one day, so a change back reaches senders
+      within a day, and `p=quarantine`, with `p=reject` after two to four more
+      weeks of clean reports from more than one provider. The policy is
+      served since about 16:31 UTC and both records were changed the same day;
+      the DNS check passed rows 8 and 11 against the authoritative servers.
 
 The records for `tosak.net`. The first nine are the mail itself; the last five
 are MTA-STS, TLS reporting and the autoconfiguration records.
@@ -418,7 +427,7 @@ are MTA-STS, TLS reporting and the autoconfiguration records.
 | 3–5 | `<token>._domainkey.tosak.net` (three) | CNAME | `<token>.dkim.amazonses.com`, from SES | DNS only |
 | 6 | `bounce.tosak.net` | MX | `10 feedback-smtp.eu-central-1.amazonses.com` | — |
 | 7 | `bounce.tosak.net` | TXT | `v=spf1 include:amazonses.com ~all` | — |
-| 8 | `_dmarc.tosak.net` | TXT | `v=DMARC1; p=none; rua=mailto:dmarc@tosak.net` | — |
+| 8 | `_dmarc.tosak.net` | TXT | `v=DMARC1; p=quarantine; rua=mailto:dmarc@tosak.net` | — |
 | 9 | `mail-admin.tosak.net` | A | the Gateway, as every web host | Proxied |
 | 10 | `mta-sts.tosak.net` | A | the Gateway, as every web host | Proxied |
 | 11 | `_mta-sts.tosak.net` | TXT | `v=STSv1; id=<policy id>` | — |
