@@ -33,8 +33,15 @@ sites:
     reach: public
     blockVolumes: hcloud
     loadBalancer: hcloud
+    meshSubnet: 10.101.0.0/24
   # The first self-hosted site.
   ts1:
     provider: self-hosted
     reliability: best-effort
     reach: nat
+    meshSubnet: 10.101.1.0/24
+machines:
+  k8s-cp: { site: hel1, provisioner: hcloud, meshAddress: 10.101.0.1 }
+  k8swk1: { site: hel1, provisioner: hcloud, meshAddress: 10.101.0.11 }
+  k8swk2: { site: hel1, provisioner: hcloud, meshAddress: 10.101.0.12 }
+  k8swk3: { site: hel1, provisioner: hcloud, meshAddress: 10.101.0.13 }
