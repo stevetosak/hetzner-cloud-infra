@@ -155,7 +155,8 @@ refuses while a Node of that name exists, plans exactly one delete of
 `hcloud_server.workers["<name>"]`, reads back over the API that the server is
 gone, and drops the pin at the public address.
 
-A kubelet registers its Node again when it restarts (assumed, not tested), so
+A kubelet registers its Node again when it starts (proven on `ts1-wk1` on
+2026-11-28 after a boot), so
 a Worker rebooted between the two runs brings its Node back and run 2 refuses;
 drain and delete it again, or run 1 again.
 
@@ -573,7 +574,11 @@ that they no longer depend on the site:
 A `cloud.cfg.d` file with `manage_etc_hosts: false` was not chosen: the
 user-data Proxmox writes is assumed to take precedence over it. Built on
 2026-11-28 and proven by unit tests that run the script and the Probe in bash
-under a temporary root; it has not run on a machine yet.
+under a temporary root. Proven on live on 2026-11-28: `ts1-wk1`, deleted by
+node-controller after a power-off and started again, registered its Node six
+seconds after the boot with no `node add`, with cloud-init disabled, the
+endpoint line kept and pods resolving through `1.1.1.1` and `9.9.9.9` only
+([Log](../logs/2026-11-28-a-self-hosted-node-joined-live-from-behind-nat-and-passed-the-three-checks.md)).
 
 ## Take a bring-your-own machine out
 

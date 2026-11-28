@@ -240,7 +240,7 @@ then brought back by `kluster node add`.
       node-controller after 20 minutes, its pod restarted on `k8swk3`, and
       `node add` brought it back. The rehearsal also found that the VM's Node
       does not come back by itself after a reboot.
-- [ ] Live: the self-hosted machine is reset, joins live, and the three checks pass again.
+- [x] Live: the self-hosted machine is reset, joins live, and the three checks pass again.
       First `core/cni/flannel.yaml` with its second `--iface-regex` is applied
       on live by hand (`core/cni` is not synced), which rolls the Flannel
       DaemonSet on every node, and the four Hetzner machines join `wg-mesh`
@@ -252,6 +252,12 @@ then brought back by `kluster node add`.
       and cloud-init is turned off after the build, so a boot no longer drops
       the Control Plane endpoint from `/etc/hosts`
       ([Add a bring-your-own machine](../runbook/workers.md#add-a-bring-your-own-machine)).
+      Done on 2026-11-28
+      ([Log](../logs/2026-11-28-a-self-hosted-node-joined-live-from-behind-nat-and-passed-the-three-checks.md)):
+      `ts1-wk1` joined live with its profile and taint and passed the three
+      checks; powered off, it was removed by node-controller after 26 minutes,
+      and after the boot its Node registered by itself, with `node add` needed
+      only for the profile labels.
 
 ## Part C: the platform runs with no Hetzner node
 
