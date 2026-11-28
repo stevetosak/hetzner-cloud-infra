@@ -116,8 +116,15 @@ live by driving one container past its request.
       probe of a public host. The chart of `envoy-gateway` merges its 1024Mi
       default limit back when the values leave `limits` out; `limits: null`
       removes it.
-- [ ] Prove it on live: one container driven past its request, the resize
+- [x] Prove it on live: one container driven past its request, the resize
       seen in the Alert Chat, and Git brought back in line.
+      **Done 2026-11-28**: VPA resized metrics-server and cert-manager in place
+      on 2026-11-16 (about 19:49 and 19:51 CET), and the operator saw both
+      `VPAResized` notices in the Alert Chat. A Git change to the targets of
+      that day (112Mi, the start peak) was dropped: twelve days later the
+      targets had come down to 60.6 MiB for cert-manager and 34.6 MiB for
+      metrics-server, within 8 % of the 64Mi and 32Mi in Git, and both pods
+      ran at VPA's values with no restart.
 
 ## Horizontal scaling
 
