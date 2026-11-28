@@ -243,7 +243,15 @@ then brought back by `kluster node add`.
 - [ ] Live: the self-hosted machine is reset, joins live, and the three checks pass again.
       First `core/cni/flannel.yaml` with its second `--iface-regex` is applied
       on live by hand (`core/cni` is not synced), which rolls the Flannel
-      DaemonSet on every node.
+      DaemonSet on every node, and the four Hetzner machines join `wg-mesh`
+      on live (`kluster node mesh`, which has not run on its own yet). Before
+      the join, the two settings the rehearsal found are taken from the VM's
+      installer by the Stage **byo-node-settings** (decided on 2026-11-28 over
+      cloud-init data in Proxmox, which only that site would carry): pods get
+      kluster's own resolver file, with public resolvers and no search domain,
+      and cloud-init is turned off after the build, so a boot no longer drops
+      the Control Plane endpoint from `/etc/hosts`
+      ([Add a bring-your-own machine](../runbook/workers.md#add-a-bring-your-own-machine)).
 
 ## Part C: the platform runs with no Hetzner node
 
@@ -279,12 +287,6 @@ storage and the node network each run on other providers.
   other mesh detail held in the rehearsal of 2026-11-26: Flannel VXLAN bound to
   one interface sends to a VTEP the kernel routes through `wg-mesh`, with
   full-size pod packets.
-- Before the self-hosted machine joins live, its Node VM keeps two settings
-  that cloud-init and systemd-networkd bring and kluster does not set yet: the
-  router's search domains and DNS server in the Node's resolver, and an
-  `/etc/hosts` written again at every boot, which drops the Control Plane
-  endpoint. Whether kluster fixes both in one byo Stage, or the VM's
-  cloud-init data does, is open.
 - Where the LAN host routes between two machines of one self-hosted site are
   built: in a separate Plan for the self-hosted machine, which does not exist
   yet, or in the
