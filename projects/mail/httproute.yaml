@@ -55,10 +55,12 @@ spec:
 # first 32 hex characters of the sha256 of `response.body`:
 #   kubectl -n mail get cm mta-sts-policy -o jsonpath='{.data.response\.body}' \
 #     | sha256sum | cut -c1-32
-# For the body below: 4905e08b6a657d5ef7e28f323fee1653.
+# For the body below: 0a301cbab24c70836156f6cab813714f.
 #
-# mode testing: senders report failures (TLS-RPT, _smtp._tls.tosak.net) but
-# still deliver. The operator switches to enforce once the reports are clean.
+# mode enforce since 2026-11-28, after 12 days of clean TLS reports (29 sessions,
+# 0 failed): a sender that supports MTA-STS delivers only over valid TLS to
+# mail.tosak.net, so an expired certificate holds inbound mail. max_age stays
+# one day, so a change back to testing reaches senders within a day.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -67,7 +69,7 @@ metadata:
 data:
   response.body: |
     version: STSv1
-    mode: testing
+    mode: enforce
     mx: mail.tosak.net
     max_age: 86400
 ---
