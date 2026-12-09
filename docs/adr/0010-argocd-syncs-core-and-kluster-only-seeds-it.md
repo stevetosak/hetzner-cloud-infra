@@ -285,3 +285,26 @@ The `rehearsal-cuts` Stage checks each new link (the projects ApplicationSet,
 the drill's ObjectStore, Secrets and CronJob, and the Probe targets). Proof so
 far: unit tests, six mutation checks of the new rules, and the builds of every
 cut; the rehearsal run itself is step 12 of the Email Plan.
+
+**2026-12-09 — `deploy-scope` runs under a repository Actions policy.**
+GitHub now adds a default policy to every public repository that has no Actions
+event policy of its own, and that default blocks workflows triggered by
+`pull_request_target`; enforcement began on 2026-12-02. From then on
+`deploy-scope` ended in `startup_failure` with no job, the required check never
+reported, and no pull request to `master` could merge, the tag-bump App's
+deploy pull requests included. The API gives no reason for such a run; the
+public run page shows it as an annotation. Pull request #191 was the first to
+meet it.
+
+The repository now carries its own Actions policy (id 27705, enforcement
+`active`): a `restrict_action_events` rule that allows `pull_request_target`,
+with `workflow_path` including only `.github/workflows/deploy-scope.yml`. No
+other workflow gains the event. The check keeps its trigger rather than moving
+to `pull_request`, because under `pull_request` a pull request runs its own copy
+of the workflow and could change the check that judges it; the job checks out
+only the base commit, with `persist-credentials: false` and a read-only token,
+which is the use GitHub's guidance leaves open. Proof: after the policy was
+created, a push to #191 started `deploy-scope`, it passed, and the pull request
+merged. Set it again by hand in Settings → Actions → Policies, or through
+`POST /repos/{owner}/{repo}/actions/policies`, if the repository is ever
+recreated.
