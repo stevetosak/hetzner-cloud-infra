@@ -1,8 +1,10 @@
 # core/cnpg — PostgreSQL
 
 PostgreSQL runs under **CloudNativePG**. One shared cluster,
-`tosak-pg-cluster`, holds every project's database, owned by the `tosak` role
-(ADR 0007).
+`tosak-pg-cluster`, holds every project's database. The operator's own
+databases are owned by the `tosak` role (ADR 0007); a Client's database is
+owned by a role of its own, a managed role of the Cluster (ADR 0015), so no
+other app's credentials reach it.
 
 | File | What it is |
 |---|---|
@@ -12,7 +14,7 @@ PostgreSQL runs under **CloudNativePG**. One shared cluster,
 | `namespace.yaml` | `cnpg-system` (the operator) and `pg-cluster` (the cluster) |
 | `db-credentials.enc.yaml` | The `db-credentials` Secret, SOPS-encrypted. `secrets.yaml` at the top describes it |
 | `cluster/` | The `Cluster`, built by `kluster db create` and never synced: `fresh/pg-cluster.yaml` (2 instances, 10Gi each on `hcloud-volumes-retain` from `core/hcloud/storageclasses.yaml`, where a deleted PVC leaves its Hetzner volume behind, archiving through the plugin) and `recover/` (the same Cluster reading the previous generation). See `cluster/README.md` |
-| `databases/<project>.yaml` | One `Database` per project database |
+| `databases/<project>.yaml` | One `Database` per project database. A Client's owner role is in `cluster/fresh/pg-cluster.yaml` `spec.managed.roles`, its password in `<project>-db-credentials.enc.yaml` |
 | `plugin-barman-cloud.yaml` | The barman-cloud CNPG-I plugin, upstream `v0.15.1` `manifest.yaml` without its CRD |
 | `objectstore.yaml` | Where backups go: R2 bucket `tosak-pg-backups`, zstd WAL, 30-day retention. The only store a Cluster archives to |
 | `source-objectstore.yaml` | The Source Store `tosak-pg-backups-source`: the same bucket, read only. Every recovery reads through it, in both environments |

@@ -47,7 +47,7 @@ func TestBuildReadsTheRepository(t *testing.T) {
 		// pg-drill, but not the drill's two omitted ones (telegram, results),
 		// and its zone checks the core hosts only.
 		{true, []string{"argocd.tosak.net", "grafana.tosak.net"}, []string{"mail/admin", "mail/blob-store", "mail/db-credentials", "mail/metrics", "mail/ses-smtp",
-			"monitoring/grafana-admin", "pg-cluster/db-credentials", "pg-cluster/r2-backup-credentials", "pg-cluster/r2-source-credentials",
+			"monitoring/grafana-admin", "pg-cluster/alarmi-db-credentials", "pg-cluster/db-credentials", "pg-cluster/r2-backup-credentials", "pg-cluster/r2-source-credentials",
 			"pg-drill/r2-readonly-credentials", "pg-drill/scw-mail-readonly", "redis/redis"},
 			[]string{"rehearsal-cuts"}},
 	} {
@@ -247,14 +247,14 @@ func TestRehearsalSecretsAreMadeOnce(t *testing.T) {
 	if err := stage.Run(context.Background(), []stage.Stage{s}, h, stage.Options{Out: &out, Apply: true}); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
-	if len(cp.secrets) != 12 {
+	if len(cp.secrets) != 13 {
 		t.Fatalf("made %d Secrets", len(cp.secrets))
 	}
 	first := cp.secrets["redis/redis"]
 	if err := stage.Run(context.Background(), []stage.Stage{s}, h, stage.Options{Out: &out, Apply: true}); err != nil {
 		t.Fatal(err)
 	}
-	if cp.secrets["redis/redis"] != first || len(cp.applied) != 12 {
+	if cp.secrets["redis/redis"] != first || len(cp.applied) != len(cp.secrets) {
 		t.Error("a second seed made a Secret again")
 	}
 	if strings.Contains(out.String(), "data:") {

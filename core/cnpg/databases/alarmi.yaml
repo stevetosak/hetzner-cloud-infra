@@ -1,0 +1,23 @@
+# The database of alarmi.mk, a Client's web shop (repository alarmi-mk).
+#
+# Owned by its own role `alarmi`, not by `tosak` (ADR 0015: an Application gets
+# its own database and its own role). The shop holds the Client's customer
+# data, so the credentials of the operator's other apps must not reach it. The
+# role is a managed role of the Cluster (cluster/fresh/pg-cluster.yaml), and
+# it must exist before this object reconciles.
+#
+# No spec.extensions: the shop's first migration creates pg_trgm and
+# fuzzystrmatch as the owner (both trusted on the cluster's image), and its
+# down migration drops them. An extension the operator creates belongs to the
+# superuser, which the owner cannot drop, and `ensure: present` would create it
+# again after a down.
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: alarmi-db
+  namespace: pg-cluster
+spec:
+  name: alarmi
+  owner: alarmi
+  cluster:
+    name: tosak-pg-cluster
