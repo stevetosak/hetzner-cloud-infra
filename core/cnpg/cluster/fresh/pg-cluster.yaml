@@ -32,6 +32,19 @@ spec:
       secret:
         name: db-credentials
 
+  # Roles of their own for Client databases (ADR 0015). The instance manager
+  # creates and updates each role in place; a change here restarts no
+  # instance. Each password Secret carries cnpg.io/reload=true (secrets.yaml),
+  # or a rotation is silently ignored. A role in a Database's owner must be
+  # listed here before that Database reconciles.
+  managed:
+    roles:
+      - name: alarmi
+        ensure: present
+        login: true
+        passwordSecret:
+          name: alarmi-db-credentials
+
   storage:
     # Longhorn is gone (ADR 0005). PostgreSQL is the reason the rebuild moved
     # to Hetzner Volumes: a Volume outlives the server that mounts it, so

@@ -15,6 +15,7 @@ resources:
   - scheduled-backup.yaml
   - databases/doma.yaml
   - databases/mail.yaml
+  - databases/alarmi.yaml  # owner `alarmi`: a managed role of the Cluster
   - vpa.yaml  # ADR 0014
 
 # Sized by ADR 0013 from the 2026-11-01..05 peaks (Capacity Plan Snapshots 0
