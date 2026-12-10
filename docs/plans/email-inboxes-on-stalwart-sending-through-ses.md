@@ -467,40 +467,61 @@ the certificate for `mail.tosak.net` and got the EHLO reply (2026-12-10).
 first client domain passes the DNS check script and sends and receives with an
 outside mailbox.
 
-- [ ] The submission name: the Service `stalwart-submission` with
+- [x] The submission name: the Service `stalwart-submission` with
       `clusterIP: 10.96.0.25`, `smtp.tosak.net` in the certificate and in
       Stalwart's Certificate object, and the record `smtp.tosak.net A
       10.96.0.25` (DNS only). Proven when a pod connects to
       `smtp.tosak.net:465` and the certificate verifies for that name.
-- [ ] The SES identity `alarmi.mk` in `eu-central-1` with Easy DKIM, the MAIL
+      **Done 2026-12-10**: PR #193; a test pod resolved `smtp.tosak.net` to
+      `10.96.0.25` through the cluster DNS and verified the certificate for
+      that name on 465.
+- [x] The SES identity `alarmi.mk` in `eu-central-1` with Easy DKIM, the MAIL
       FROM domain `bounce.alarmi.mk` (MX failure behaviour
       `UseDefaultValue`), bounce and complaint notifications to the SNS topic
       `mail-alerts`, and email feedback forwarding off until the MX points at
       Stalwart.
-- [ ] Publish rows 2 to 8, 13 and 14 of the list above for `alarmi.mk` in its
+      **Done 2026-12-10**: read back on both SES APIs; the identity verified
+      at 09:54 UTC with DKIM and MAIL FROM successful. The first relayed
+      reply was refused with `554 Access denied`, because the IAM policy of
+      the SMTP users named only `identity/tosak.net`; the policy now names
+      `alarmi.mk` too, a step of the Procedure.
+- [x] Publish rows 2 to 8, 13 and 14 of the list above for `alarmi.mk` in its
       zone, the MX pointing to `mail.tosak.net`, and turn feedback forwarding
       on once the MX is live. Rows 13 and 14, the SRV records, let a mail app
       find the servers from the address alone, so a client's mailbox owner
       types only the address and password (operator, 2026-12-10); every client
       domain publishes them, and the check script checks them.
-- [ ] The domain `alarmi.mk` in Stalwart and its accounts, created by the
+      **Done 2026-12-10**: the DNS check passed 10 of 10; forwarding is on.
+- [x] The domain `alarmi.mk` in Stalwart and its accounts, created by the
       operator: `naracki@alarmi.mk`, the shop's sending login, and
       `info@alarmi.mk`, the owner's mailbox, which the shop names as the reply
       address and sends the new-order emails to; the shop's login cannot open
       the owner's mailbox. `dmarc@alarmi.mk` is an alias on the account
       `dmarc@tosak.net`, so the reports reach the operator, not the client.
-- [ ] Send and receive with an outside mailbox as `alarmi.mk`, and read the
+      **Done 2026-12-10**: the domain is in Stalwart's settings plan, not
+      made in the web UI (PR #194), so a rebuilt data store gets it
+      back; the init container logged `upserted Domain` and `0 failed`. Port
+      25 accepted `info@`, `naracki@` and `dmarc@alarmi.mk` and refused an
+      unknown address (`RCPT TO`, no message sent).
+- [x] Send and receive with an outside mailbox as `alarmi.mk`, and read the
       SPF, DKIM and DMARC results in the headers.
-- [ ] A reply brief to alarmi-mk: `SMTP_HOST=smtp.tosak.net`,
+      **Done 2026-12-10**: with the account in the Gmail mobile app, Gmail's
+      message was filed in the Inbox as ham, and the reply passed SPF,
+      DKIM (`header.i=@alarmi.mk`) and DMARC in Gmail's
+      `Authentication-Results`.
+- [x] A reply brief to alarmi-mk: `SMTP_HOST=smtp.tosak.net`,
       `SMTP_PORT=465`, `SMTP_USERNAME=naracki@alarmi.mk`, and
       `CLIENT_IP_HEADER=CF-Connecting-IP`. Only Cloudflare reaches the
       Gateway, and Cloudflare overwrites that header, so a client cannot
       forge it. The Secret itself comes with the shop's namespace, from the
       operator's values.
-- [ ] Write the Procedure `Add a client mail domain` from this run: the SES
+      **Done 2026-12-10**: written and handed to the operator for alarmi-mk.
+- [x] Write the Procedure `Add a client mail domain` from this run: the SES
       identity, the records in the operator's zone, the domain in Stalwart,
       the accounts and their quotas (the operator creates every client
       account), the `dmarc@` alias, and the check script.
+      **Done 2026-12-10**:
+      [Add a client mail domain](../runbook/add-a-client-mail-domain.md).
 
 ## Deferred decisions
 
