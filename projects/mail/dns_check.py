@@ -5,9 +5,10 @@
     python3 -I projects/mail/dns_check.py client.example
 
 Every domain gets rows 2 to 8 of the list (MX, the three SES DKIM CNAMEs, the
-MAIL FROM MX and SPF, DMARC) and the SES identity's status. The platform domain
-`tosak.net` also gets rows 1 and 9 to 14: `mail.tosak.net`, the proxied web
-hosts, MTA-STS, TLS reporting and the SRV records.
+MAIL FROM MX and SPF, DMARC), rows 13 and 14 (the SRV records a mail app reads
+to find its servers) and the SES identity's status. The platform domain
+`tosak.net` also gets rows 1 and 9 to 12: `mail.tosak.net`, the proxied web
+hosts, MTA-STS and TLS reporting.
 
 Each record is read from every authoritative nameserver of the domain, without
 recursion, and must match on each. The script prints one line per check and
@@ -294,7 +295,7 @@ class Check:
 
 
 def mail_checks(domain: str, dkim_tokens: list[str] | None) -> list[Check]:
-    """Rows 2 to 8: what every mail domain publishes, the platform's own and a client's."""
+    """Rows 2 to 8, 13 and 14: what every mail domain publishes, the platform's own and a client's."""
     checks = [Check("2", domain, "MX", f"10 {MAIL_HOST}", exactly(f"10 {MAIL_HOST}"))]
     if dkim_tokens:
         for index, token in enumerate(sorted(dkim_tokens)):
@@ -309,13 +310,16 @@ def mail_checks(domain: str, dkim_tokens: list[str] | None) -> list[Check]:
               exactly("v=spf1 include:amazonses.com ~all")),
         Check("8", f"_dmarc.{domain}", "TXT", f"v=DMARC1; p=...; rua=mailto:dmarc@{domain}",
               dmarc_reporting_to(f"dmarc@{domain}")),
+        Check("13", f"_imaps._tcp.{domain}", "SRV", f"0 1 993 {MAIL_HOST}", exactly(f"0 1 993 {MAIL_HOST}")),
+        Check("14", f"_submissions._tcp.{domain}", "SRV", f"0 1 465 {MAIL_HOST}",
+              exactly(f"0 1 465 {MAIL_HOST}")),
     ]
     return checks
 
 
 @dataclass(frozen=True)
 class PlatformFacts:
-    """What rows 1 and 9 to 14 compare against; a fact that could not be read is a LookupFailed."""
+    """What rows 1 and 9 to 12 compare against; a fact that could not be read is a LookupFailed."""
 
     mail_ipv4: list[str] | LookupFailed
     cloudflare: list[ipaddress.IPv4Network] | LookupFailed
@@ -323,7 +327,7 @@ class PlatformFacts:
 
 
 def platform_checks(domain: str, facts: PlatformFacts) -> list[Check]:
-    """Rows 1 and 9 to 14: only the platform domain publishes them."""
+    """Rows 1 and 9 to 12: only the platform domain publishes them."""
 
     def from_fact(fact, build: Callable[..., Matcher]) -> Matcher:
         return unavailable(str(fact)) if isinstance(fact, LookupFailed) else build(fact)
@@ -344,9 +348,6 @@ def platform_checks(domain: str, facts: PlatformFacts) -> list[Check]:
               from_fact(facts.policy, mta_sts_matcher)),
         Check("12", f"_smtp._tls.{domain}", "TXT", f"v=TLSRPTv1; rua=mailto:dmarc@{domain}",
               exactly(f"v=TLSRPTv1; rua=mailto:dmarc@{domain}")),
-        Check("13", f"_imaps._tcp.{domain}", "SRV", f"0 1 993 {MAIL_HOST}", exactly(f"0 1 993 {MAIL_HOST}")),
-        Check("14", f"_submissions._tcp.{domain}", "SRV", f"0 1 465 {MAIL_HOST}",
-              exactly(f"0 1 465 {MAIL_HOST}")),
     ]
 
 
