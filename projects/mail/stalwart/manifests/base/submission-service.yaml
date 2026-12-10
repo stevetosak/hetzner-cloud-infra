@@ -1,0 +1,31 @@
+# Stalwart's submission port inside the cluster: the address an application
+# sends mail through (ADR 0012). Applications use `smtp.tosak.net:465`, a
+# public DNS-only A record that holds this Service's fixed ClusterIP, so the
+# name the certificate carries reaches the pod from every node.
+#
+# Not the mail load balancer's private address 10.0.4.3: the wg-mesh carries
+# only each machine's own addresses, so a pod on a node outside Hetzner has no
+# route to it. A ClusterIP works on every node.
+#
+# 🔴 `clusterIP` and the record `smtp.tosak.net` are TWO HALVES OF ONE
+# SETTING: change both together. 10.96.0.25 is in the static band of the
+# Service range 10.96.0.0/16, which Kubernetes never assigns by itself.
+#
+# A connection here comes from a pod, not from 10.0.4.3, so Stalwart expects
+# no PROXY header on it (`overrideProxyTrustedNetworks` of the listener
+# `submissions` in config/settings.ndjson).
+apiVersion: v1
+kind: Service
+metadata:
+  name: stalwart-submission
+  labels:
+    app: stalwart
+spec:
+  type: ClusterIP
+  clusterIP: 10.96.0.25
+  selector:
+    app: stalwart
+  ports:
+    - name: submissions
+      port: 465
+      targetPort: submissions

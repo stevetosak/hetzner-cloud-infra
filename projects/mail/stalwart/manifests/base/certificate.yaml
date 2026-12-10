@@ -3,10 +3,13 @@
 # Mail does not pass through the Gateway, so the wildcard in `gateway` cannot
 # serve it: a Secret is mounted only in its own namespace. This one lives in
 # `mail` and is mounted at /run/secrets/tls; the settings plan points the
-# Certificate object at tls.crt and tls.key and matches it on its one name,
-# `mail.tosak.net` (base/config/settings.ndjson). A second name here needs the
-# same name in the plan's subjectAlternativeNames, or the reconcile creates a
-# second object and removes the first.
+# Certificate object at tls.crt and tls.key and matches it on its names
+# (base/config/settings.ndjson). A name here needs the same name in the plan's
+# subjectAlternativeNames; a changed list makes the reconcile create a new
+# object and remove the old one.
+#
+# `smtp.tosak.net` is the name applications send through inside the cluster
+# (submission-service.yaml).
 #
 # Issued by DNS-01 through cert-manager, which already holds the Cloudflare
 # token; Stalwart's own ACME client stays unused, so no zone-editing token is
@@ -23,6 +26,7 @@ spec:
     kind: ClusterIssuer
   dnsNames:
     - mail.tosak.net
+    - smtp.tosak.net
   privateKey:
     algorithm: ECDSA
     size: 256
