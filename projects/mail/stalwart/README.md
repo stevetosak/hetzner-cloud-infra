@@ -48,8 +48,11 @@ What the plan sets:
 - the TLS strategy `ses`: STARTTLS required with a valid certificate, and no
   fallback to the default `invalid-tls` strategy on a retry. Without it, a
   missing STARTTLS would send the SES credentials in clear text;
-- the domain `tosak.net` with DKIM management `Manual`: SES signs with Easy
-  DKIM, Stalwart signs nothing;
+- the domains `tosak.net` and the client domain `alarmi.mk`, each with DKIM,
+  DNS and certificate management `Manual`: SES signs with Easy DKIM, Stalwart
+  signs nothing, publishes no record and requests no certificate. A client
+  domain is added here, not in the web UI, so a rebuilt data store gets it
+  back; its accounts are created in the web UI;
 - the blob store `S3` on Scaleway `nl-ams` (path style), a stdout tracer, the
   Prometheus exporter with basic auth, and ASN lookups `Disabled`;
 - the HTTP client address from `X-Forwarded-For` and the pod network as an
