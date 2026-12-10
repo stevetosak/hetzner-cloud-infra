@@ -153,14 +153,14 @@ class Run(unittest.TestCase):
         self.assertEqual([key(r) for r in results], ["SES"] + [str(row) for row in range(1, 15)])
         self.assertTrue(dc.report(results, out=io.StringIO()))
 
-    def test_a_client_domain_gets_rows_2_to_8_only(self):
+    def test_a_client_domain_gets_rows_2_to_8_and_the_srv_records(self):
         client = identity(MailFromAttributes={"MailFromDomain": "bounce.client.example",
                                               "MailFromDomainStatus": "SUCCESS",
                                               "BehaviorOnMxFailure": "USE_DEFAULT_VALUE"})
         results = dc.run("client.example", FakeResolver(zone("client.example")), SERVERS, client, None)
         self.assertEqual(failed(results), set())
         rows = [key(r) for r in results[1:]]
-        self.assertEqual(rows, ["2", "3", "4", "5", "6", "7", "8"])
+        self.assertEqual(rows, ["2", "3", "4", "5", "6", "7", "8", "13", "14"])
 
     def test_one_nameserver_that_differs_fails_the_row_and_is_named(self):
         resolver = FakeResolver(zone(), per_server={("ns-b", "tosak.net", "MX"): ["10 old.example"]})

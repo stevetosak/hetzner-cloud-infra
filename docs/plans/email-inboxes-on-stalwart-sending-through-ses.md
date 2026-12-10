@@ -477,9 +477,12 @@ outside mailbox.
       `UseDefaultValue`), bounce and complaint notifications to the SNS topic
       `mail-alerts`, and email feedback forwarding off until the MX points at
       Stalwart.
-- [ ] Publish rows 2 to 8 of the list above for `alarmi.mk` in its zone, the MX
-      pointing to `mail.tosak.net`, and turn feedback forwarding on once the MX
-      is live.
+- [ ] Publish rows 2 to 8, 13 and 14 of the list above for `alarmi.mk` in its
+      zone, the MX pointing to `mail.tosak.net`, and turn feedback forwarding
+      on once the MX is live. Rows 13 and 14, the SRV records, let a mail app
+      find the servers from the address alone, so a client's mailbox owner
+      types only the address and password (operator, 2026-12-10); every client
+      domain publishes them, and the check script checks them.
 - [ ] The domain `alarmi.mk` in Stalwart and its accounts, created by the
       operator: `naracki@alarmi.mk`, the shop's sending login, and
       `info@alarmi.mk`, the owner's mailbox, which the shop names as the reply
