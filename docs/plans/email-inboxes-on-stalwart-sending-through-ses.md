@@ -437,21 +437,67 @@ are MTA-STS, TLS reporting and the autoconfiguration records.
 
 ## Phase 4 — Client domains
 
-Starts when the operator takes on the first client domain.
+Started 2026-12-10 by the operator with `alarmi.mk`, the first client app's
+domain, after a brief from that app's repository (alarmi-mk `2260f2b`). The
+shop sends order emails: the confirmation link and the confirmation to the
+buyer, and the new-order email to the owner. Two decisions of the operator
+shape the phase. **Applications send through Stalwart's submission port, not
+straight to SES**: each application logs in as its own Stalwart account, the
+SES credential stays in Stalwart alone, Stalwart's queue retries when SES
+throttles, and bounces come back to the application's own mailbox through SES
+feedback forwarding. The price is the single Stalwart pod: while it is down a
+send fails, and the application retries. The second decision is that **a
+client's zone lives on the operator's Cloudflare account**, so the operator
+publishes the records, and the client's site sits behind the same
+Authenticated Origin Pulls lock as `tosak.net`. `alarmi.mk` and `cameri.mk`
+already used the account's nameserver pair, with empty zones (`dig` against
+`aida.ns.cloudflare.com`, 2026-12-10).
+
+An application reaches Stalwart inside the cluster as `smtp.tosak.net:465`: a
+public, DNS-only A record that holds the fixed ClusterIP `10.96.0.25` of the
+Service `stalwart-submission`, a name the certificate `mail-tls` carries. 🔴
+The mail load balancer's private address `10.0.4.3` would work only on
+Hetzner nodes, because the wg-mesh carries each machine's own addresses and
+nothing more, so a pod on a self-hosted or OVH node has no route to it. A
+connection from a pod is not one Stalwart expects a PROXY header on: a test pod
+in `mail` opened TLS to the Stalwart pod on 465 with no PROXY header, verified
+the certificate for `mail.tosak.net` and got the EHLO reply (2026-12-10).
 
 **Done when:** a Procedure page describes how a client domain is added, and the
 first client domain passes the DNS check script and sends and receives with an
 outside mailbox.
 
-- [ ] Write the record list a client publishes in their own zone: rows 2 to 8
-      above for their domain, with the MX pointing to `mail.tosak.net` (seven
-      records). The client writes them; the check script proves them.
-- [ ] Write the Procedure `Add a client mail domain`: the SES identity with
-      Easy DKIM and its MAIL FROM domain, the domain in Stalwart, the
-      accounts and their quotas (the operator creates every client account),
-      the record list for the client, and the check script.
-- [ ] Onboard the first client domain with that Procedure, and correct the
-      Procedure from what the first run finds.
+- [ ] The submission name: the Service `stalwart-submission` with
+      `clusterIP: 10.96.0.25`, `smtp.tosak.net` in the certificate and in
+      Stalwart's Certificate object, and the record `smtp.tosak.net A
+      10.96.0.25` (DNS only). Proven when a pod connects to
+      `smtp.tosak.net:465` and the certificate verifies for that name.
+- [ ] The SES identity `alarmi.mk` in `eu-central-1` with Easy DKIM, the MAIL
+      FROM domain `bounce.alarmi.mk` (MX failure behaviour
+      `UseDefaultValue`), bounce and complaint notifications to the SNS topic
+      `mail-alerts`, and email feedback forwarding off until the MX points at
+      Stalwart.
+- [ ] Publish rows 2 to 8 of the list above for `alarmi.mk` in its zone, the MX
+      pointing to `mail.tosak.net`, and turn feedback forwarding on once the MX
+      is live.
+- [ ] The domain `alarmi.mk` in Stalwart and its accounts, created by the
+      operator: `naracki@alarmi.mk`, the shop's sending login, and
+      `info@alarmi.mk`, the owner's mailbox, which the shop names as the reply
+      address and sends the new-order emails to; the shop's login cannot open
+      the owner's mailbox. `dmarc@alarmi.mk` is an alias on the account
+      `dmarc@tosak.net`, so the reports reach the operator, not the client.
+- [ ] Send and receive with an outside mailbox as `alarmi.mk`, and read the
+      SPF, DKIM and DMARC results in the headers.
+- [ ] A reply brief to alarmi-mk: `SMTP_HOST=smtp.tosak.net`,
+      `SMTP_PORT=465`, `SMTP_USERNAME=naracki@alarmi.mk`, and
+      `CLIENT_IP_HEADER=CF-Connecting-IP`. Only Cloudflare reaches the
+      Gateway, and Cloudflare overwrites that header, so a client cannot
+      forge it. The Secret itself comes with the shop's namespace, from the
+      operator's values.
+- [ ] Write the Procedure `Add a client mail domain` from this run: the SES
+      identity, the records in the operator's zone, the domain in Stalwart,
+      the accounts and their quotas (the operator creates every client
+      account), the `dmarc@` alias, and the check script.
 
 ## Deferred decisions
 
@@ -467,8 +513,6 @@ of them starts on a condition by itself.
 - Webmail. If one is wanted, check Bulwark Webmail first (JMAP, made for
   Stalwart, needs Stalwart 0.16 or later).
 - MTA-STS for client domains, and DANE for any domain.
-- How the applications send mail: through Stalwart's submission port or
-  straight to SES.
 - DNS records written by automation instead of by hand. Stalwart's own
   automatic DNS is rejected, because it needs a zone token in a pod that faces
   the internet.
