@@ -7,7 +7,7 @@ topics: [backups, storage]
 ---
 
 The product images and documents of the shop alarmi.mk live in the R2 bucket
-`alarmi-media`, served at `media.alarmi.mk`. The shop owner may not keep the
+`alarmimk-media`, served at `media.alarmi.mk`. The shop owner may not keep the
 originals, so the bucket can be the only copy of a file. When the owner removes
 a file, the shop deletes its objects and keeps only the row in its
 `audit_log`, not the file.
@@ -43,8 +43,8 @@ bucket, so the next client's bucket is one more entry, not another job.
 
 ## Steps
 
-**Done when:** a daily job copies `alarmi-media` into a versioned Scaleway
-bucket; a test object deleted from `alarmi-media` on live is restored from its
+**Done when:** a daily job copies `alarmimk-media` into a versioned Scaleway
+bucket; a test object deleted from `alarmimk-media` on live is restored from its
 old version in the copy; a failed or late copy raises an alert; and a
 Procedure page adds the next client bucket to the job.
 
@@ -57,7 +57,7 @@ Procedure page adds the next client bucket to the job.
 - [ ] The operator creates the Scaleway Project, the versioned bucket with its
       expiry rule for old versions, a key that can read, write and delete
       objects in that bucket only, and an R2 token with Object Read on
-      `alarmi-media` only; each value goes to Bitwarden and its entry to the
+      `alarmimk-media` only; each value goes to Bitwarden and its entry to the
       Secret Catalog.
 - [ ] The copy job in `core/`, sized by ADR 0013 and proven in the rehearsal
       project before live.
