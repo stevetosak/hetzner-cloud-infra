@@ -56,7 +56,14 @@ What the plan sets:
 - the blob store `S3` on Scaleway `nl-ams` (path style), a stdout tracer, the
   Prometheus exporter with basic auth, and ASN lookups `Disabled`;
 - the HTTP client address from `X-Forwarded-For` and the pod network as an
-  allowed range (see the admin route below).
+  allowed range (see the admin route below);
+- no outgoing reports: DMARC aggregate and failure reports, DKIM and SPF
+  failure reports and TLS reports are all off (`disable` for an aggregate
+  frequency, `false` for a failure rate). Stalwart sends each of them by
+  default, through SES, to an address the other domain publishes, and a
+  dead address comes back as an SES bounce that counts against the account's
+  bounce rate. Reports that other servers send to `dmarc@tosak.net` are
+  not affected.
 
 On a fresh data store the first normal start still inserts the default ASN
 source and downloads its data once, although the plan applied `Disabled` just
