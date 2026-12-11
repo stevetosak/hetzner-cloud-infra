@@ -1,6 +1,6 @@
 ---
 title: "Add a client media bucket"
-description: "How a client application gets an R2 bucket for its public files: the bucket, its custom domain in the client's zone, a token that reaches that bucket alone, and the checks that prove the listing, the cache and the token's scope."
+description: "How a client application gets an R2 bucket for its public files: the bucket, its custom domain in the client's zone, a token that reaches that bucket alone, a token that purges a removed file from Cloudflare's cache, and the checks that prove the listing, the cache and each token's scope."
 type: procedure
 verified: 2026-12-11
 topics: [storage]
@@ -43,6 +43,19 @@ its `Content-Type` and `Cache-Control: public, max-age=31536000, immutable`.
    endpoint `https://<account>.r2.cloudflarestorage.com` and the bucket name,
    under the application's own variable names.
 
+4. Create an Account API token `<client>-cache-purge` with the scope
+   Specified Domains `client.example`, the permission group Cache and the
+   access level Purge, and nothing else (the user-token screen names it
+   Zone → Cache Purge → Purge). The application purges a removed file's
+   URLs with it right after it deletes the objects; a cache purge only
+   empties the cache, so the token can do no harm beyond more origin reads.
+   Staging, local development and CI get a token of their own,
+   `<client>-staging-cache-purge`, with the same scope, so a value that
+   lives on a laptop or in CI is never the live one. The operator stores
+   them as `kluster/<client>-cache-purge` and
+   `kluster/<client>-staging-cache-purge`, field `token`; the application
+   also needs the zone ID, which is not secret.
+
 ## How to know it worked
 
 The read-only account token `kluster/r2-config-ro` shows the bucket's
@@ -79,6 +92,11 @@ s3 put-object --bucket <client>-media --key _infra-check/check.jpg --body check.
   --content-type image/jpeg --cache-control 'public, max-age=31536000, immutable'
 curl -sSI https://media.client.example/_infra-check/check.jpg   # twice: MISS, then HIT
 s3 delete-object --bucket <client>-media --key _infra-check/check.jpg
+P() { printf 'Authorization: Bearer %s\n' "$(rbw get --field token kluster/<client>-cache-purge | tr -d '\n')"; }
+curl -sS -H @<(P) -H 'Content-Type: application/json' \
+  --data '{"files":["https://media.client.example/_infra-check/check.jpg"]}' \
+  https://api.cloudflare.com/client/v4/zones/<zone-id>/purge_cache   # success: true
+curl -sSI https://media.client.example/_infra-check/check.jpg   # 404, MISS
 ```
 
 The token's scope is proven by its behaviour: `s3 list-objects-v2 --bucket
@@ -89,10 +107,17 @@ listed their own bucket and were refused on the other six.
 
 🔴 A deleted object stays at its address in Cloudflare's cache. After the
 test object was deleted and the bucket listed no key, `media.alarmi.mk` still
-answered `200` with `cf-cache-status: HIT`. Random keys that no page links
-keep a removed file out of sight, but a file that must really disappear needs
-a cache purge by URL, which takes a separate token with Cache Purge on the
-client's zone.
+answered `200` with `cf-cache-status: HIT`, and kept doing so for at least
+40 minutes, until a purge by URL with the step 4 token turned it into `404`
+with `MISS`. The application must therefore purge every URL of a removed
+file, each image size included, right after the delete. On a Free zone one
+purge request takes up to 100 URLs, and the account may purge 800 URLs a
+second (Cloudflare's purge limits, read 2026-12-11).
+
+The purge token's scope is proven the same way: it purges a URL of the
+client's zone and is refused a purge on `tosak.net` (`10000 Authentication
+error`), a DNS read (`10000`) and a settings read (`9109`) on its own zone.
+Both alarmi purge tokens passed this on 2026-12-11.
 
 The bucket has no backup of its own: R2 keeps no old versions. The copy is
 the [client media backup Plan](../plans/client-media-backup-each-client-bucket-has-an-off-account-copy.md).
