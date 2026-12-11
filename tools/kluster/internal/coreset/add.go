@@ -46,7 +46,7 @@ var dnsLabel = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
 
 // AddProject returns the edits that register a project everywhere the
 // check asks for it: the projects generator, its AppProject, the core
-// AppProject's destinations, both Gateway listeners, its LimitRange
+// AppProject's destinations, the shared Gateway listeners, its LimitRange
 // directory and listing, its namespace file and, for a component, the deploy
 // catalog row. It adds only what is missing, so a registered project gives no
 // edit. It edits the text at the lines the YAML nodes name, so every comment
@@ -268,8 +268,10 @@ func admitOnListeners(w *overlay, req AddRequest) error {
 	}
 }
 
-// listenerLacking returns the selector values of the first listener that
-// does not admit ns, or nil when all do.
+// listenerLacking returns the selector values of the first shared listener
+// that does not admit ns, or nil when all do. A listener with a hostname is
+// a Client's and admits its namespace alone (ADR 0015, Amendment
+// 2026-12-11), so a project is never added there.
 func listenerLacking(w *overlay, ns string) (*yaml.Node, error) {
 	o, err := find(w, GatewayFile, "Gateway", "tosak")
 	if err != nil {
@@ -280,6 +282,9 @@ func listenerLacking(w *overlay, ns string) (*yaml.Node, error) {
 		return nil, fmt.Errorf("%s: the Gateway has no listener", GatewayFile)
 	}
 	for _, l := range listeners.Content {
+		if valueOf(lookup(l, "hostname")) != "" {
+			continue
+		}
 		var values *yaml.Node
 		exprs := lookup(l, "allowedRoutes", "namespaces", "selector", "matchExpressions")
 		if exprs != nil {
@@ -317,7 +322,12 @@ func listLimitRange(w *overlay, req AddRequest) error {
 	if slices.ContainsFunc(seq.Content, func(n *yaml.Node) bool { return n.Value == req.Project }) {
 		return nil
 	}
-	return w.editSequence(file, seq, len(seq.Content)-1, req.Project)
+	// After the last project, so the projects stay before the Clients.
+	projects, err := Projects(w)
+	if err != nil {
+		return err
+	}
+	return w.editSequence(file, seq, lastProjectItem(seq, projects, req.Project, valueOf), req.Project)
 }
 
 // writeLimitRange writes core/limit-ranges/<project>: the base with the
@@ -350,7 +360,7 @@ func writeNamespace(w *overlay, req AddRequest) error {
 			"# (core/argocd/appprojects.yaml).\n"+
 			"#\n"+
 			"# The name equals the project's directory, its AppProject and the prefix of\n"+
-			"# its Applications (core/argocd/applicationset.yaml); both listeners of\n"+
+			"# its Applications (core/argocd/applicationset.yaml); the shared listeners of\n"+
 			"# core/gateway/gateway.yaml admit routes from it. `kluster project add`\n"+
 			"# wrote these entries; `kluster services check` keeps them in step.\n"+
 			"apiVersion: v1\n"+

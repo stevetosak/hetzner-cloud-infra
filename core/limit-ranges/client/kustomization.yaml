@@ -1,0 +1,24 @@
+# The namespace of a Client's application (ADR 0015, Amendment 2026-12-11).
+# Its code is not the operator's own, so the namespace gets the cheap half of
+# the isolation ADR 0015 asks for before a NetworkPolicy enforcer exists:
+#
+#   a CPU limit   a default limit on the base LimitRange, so a busy shop
+#                 cannot take a Worker's two cores from the platform. The
+#                 cluster's own workloads carry none (ADR 0013).
+#   a quota       resource-quota.yaml: the namespace's total, and no
+#                 LoadBalancer, NodePort or PersistentVolumeClaim.
+#
+# The memory limit of the base stays: a Client's containers are not sized by
+# the Vertical Pod Autoscaler, so the limit is the guard.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - resource-quota.yaml
+patches:
+  - target:
+      kind: LimitRange
+      name: container-defaults
+    patch: |-
+      - op: add
+        path: /spec/limits/0/default/cpu
+        value: 500m

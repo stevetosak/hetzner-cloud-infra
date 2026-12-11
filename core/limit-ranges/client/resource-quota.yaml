@@ -1,0 +1,26 @@
+# The total a Client's namespace may hold (core/limit-ranges/client). The
+# kustomization of the namespace's directory sets the namespace.
+#
+# Sized for one replica with an init container and room for a second pod
+# (a rollout or a one-off run): pods take the base LimitRange's defaults
+# (10m and 64Mi requested, 500m and 128Mi limits) unless they set their own.
+# A Client that needs more gets a patch in its own directory, after a
+# measured peak (ADR 0013), checked against the free memory of one Worker.
+#
+# Because limits.cpu and limits.memory are counted, a container without
+# limits is refused unless the LimitRange gives it defaults; the base and
+# this component give both.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: client
+spec:
+  hard:
+    requests.cpu: 200m
+    requests.memory: 384Mi
+    limits.cpu: "1"
+    limits.memory: 768Mi
+    pods: "4"
+    services.loadbalancers: "0"
+    services.nodeports: "0"
+    persistentvolumeclaims: "0"

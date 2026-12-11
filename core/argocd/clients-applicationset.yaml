@@ -1,0 +1,91 @@
+# The Applications of Clients (ADR 0015, Amendment 2026-12-11): one
+# Application per element below, synced from the Client's own repository.
+# Nothing of a Client's application is in this public repository; the
+# element names where Argo CD reads it, and the platform side (namespace,
+# AppProject, LimitRange and ResourceQuota, Gateway listeners, Reloader scope,
+# probe targets, Secrets) is here.
+#
+# The interim stand-in for the private Application Registry of ADR 0015: the
+# list is the admission decision, so a repository that holds manifests gets
+# nothing until tosak lists it. The overlay holds raw Kubernetes manifests
+# until the platform chart renders a Spec. When the Registry exists, its
+# generator replaces this file.
+#
+# A separate file, not a generator in applicationset.yaml: `deploy-scope`
+# parses the `projects` generator out of that file and must keep reading
+# exactly one list there, and a Client's deploy never passes through this
+# repository (its own workflow writes the image tag in its own repository).
+#
+# Each element is {name, repoURL, path}:
+#
+#   name      the Application, its AppProject and its namespace, all three
+#             the same (core/argocd/appprojects.yaml, clients/<name>/)
+#   repoURL   the Client's repository, read through the repository Secret
+#             argocd/repo-<name> (Secret Catalog)
+#   path      the overlay in that repository
+#
+# `kluster services check` proves the other places a Client is named.
+#
+# Not in a rehearsal: core/rehearsal/argocd deletes this ApplicationSet,
+# because a rehearsal has neither the Client's namespace nor the credential.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: clients
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions:
+    - missingkey=error
+
+  generators:
+    - list:
+        elements:
+          - {name: alarmi, repoURL: https://github.com/stevetosak/alarmi.mk.git, path: deploy/overlays/live}
+
+  # 🔴 Deleting this ApplicationSet, or removing an element, must not stop a
+  # Client's shop: the generated Applications carry no resources finalizer
+  # while this is true. Delete the workloads by hand when a Client leaves.
+  syncPolicy:
+    preserveResourcesOnDeletion: true
+
+  template:
+    metadata:
+      name: '{{.name}}'
+      # Server-side diff, as in core-applicationset.yaml: a Client's overlay
+      # holds its HTTPRoutes, and the default diff keeps a route OutOfSync for
+      # ever over the defaults the API server fills in.
+      annotations:
+        argocd.argoproj.io/compare-options: ServerSideDiff=true
+    spec:
+      project: '{{.name}}'
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: '{{.name}}'
+      source:
+        repoURL: '{{.repoURL}}'
+        # The repository's default branch.
+        targetRevision: HEAD
+        path: '{{.path}}'
+      # The Reloader annotation, as in applicationset.yaml.
+      ignoreDifferences:
+        - group: apps
+          kind: Deployment
+          jqPathExpressions:
+            - '.spec.template.metadata.annotations."reloader.stakater.com/last-reloaded-from"'
+      syncPolicy:
+        # As for the projects: auto-sync on, no prune, no selfHeal. An object
+        # the Client removes from its overlay stays until tosak deletes it.
+        automated:
+          enabled: true
+        syncOptions:
+          - ServerSideApply=true
+        # An auto-sync that failed never tries the same revision again
+        # without this: the first sync can run before the seed has made the
+        # namespace, or before the Secret exists.
+        retry:
+          limit: 10
+          backoff:
+            duration: 10s
+            factor: 2
+            maxDuration: 5m

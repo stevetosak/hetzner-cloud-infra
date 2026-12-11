@@ -12,6 +12,7 @@ resources:
   - appprojects.yaml
   - applicationset.yaml
   - core-applicationset.yaml
+  - clients-applicationset.yaml  # ADR 0015, Amendment 2026-12-11
   - vpa.yaml  # ADR 0014
 
 # Prefer a best-effort Node (ADR 0016, Amendment 2026-11-28); the Component

@@ -1,0 +1,29 @@
+# The certificates of the Clients' hosts (ADR 0015, Amendment 2026-12-11),
+# one per Client domain, each read by that Client's listeners in gateway.yaml.
+# In `gateway` for the reason certificate.yaml gives: a listener's
+# certificate must be a Secret in the Gateway's own namespace.
+#
+# Issued by DNS-01 through Cloudflare, as the tosak.net wildcard. 🔴 The
+# token in cert-manager/cloudflare-dns-token must reach the Client's zone
+# (Zone:DNS:Edit on it) before this syncs; otherwise the order fails and
+# cert-manager waits longer after each failed try.
+#
+# Cloudflare serves the visitor its own edge certificate; this one is what
+# Cloudflare checks at the origin (SSL/TLS mode Full (strict) on the zone).
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: alarmi-mk
+  namespace: gateway
+spec:
+  secretName: alarmi-mk-tls
+  issuerRef:
+    name: letsencrypt-prod
+    kind: ClusterIssuer
+  dnsNames:
+    - alarmi.mk
+    - www.alarmi.mk
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always

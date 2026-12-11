@@ -37,7 +37,7 @@ var projectAddCmd = &cobra.Command{
 	Use:   "add <name>",
 	Short: "Register a project everywhere services check asks for it; writes the working tree only",
 	Long: "Adds what a project needs and lacks: its line in the projects generator, its AppProject, " +
-		"its namespace in the core AppProject and on both Gateway listeners, its LimitRange directory " +
+		"its namespace in the core AppProject and on the shared Gateway listeners, its LimitRange directory " +
 		"and listing, projects/<name>/namespace.yaml and, with --component, the deploy catalog row. " +
 		"A registered project gives no change, so a run also repairs a project with a part missing. " +
 		"The edits keep every comment, and a result that adds a refusal to services check is refused. " +

@@ -48,6 +48,8 @@ var RehearsalCuts = []Cut{
 			Kind: "secrets", Namespace: "argocd", Name: "argocd-notifications-secret", Holds: absent},
 		{What: "an app deploy beyond the rehearsed projects: the projects ApplicationSet syncs another overlay or revision",
 			Kind: "applicationsets.argoproj.io", Namespace: "argocd", Name: "projects", Holds: rehearsedProjectsOnly},
+		{What: "a sync from a Client's private repository with the live credential: the clients ApplicationSet exists",
+			Kind: "applicationsets.argoproj.io", Namespace: "argocd", Name: "clients", Holds: absent},
 	}},
 	{Dir: "cert-manager", Links: []LiveLink{
 		{What: "a real certificate: ClusterIssuer letsencrypt-prod asks Let's Encrypt (rate limits shared with live)",

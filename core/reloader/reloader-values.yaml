@@ -35,6 +35,7 @@ reloader:
     - authos
     - doma
     - mail
+    - alarmi
 
   logFormat: json
 

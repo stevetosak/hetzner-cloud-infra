@@ -106,6 +106,7 @@ func TestCutsNameEveryLiveLink(t *testing.T) {
 		"secrets/argocd-notifications-secret":              "secret/argocd-notifications-secret",
 		"applicationsets.argoproj.io/projects": `{"spec":{"generators":[{"git":{"revision":"HEAD","directories":[{"path":"projects/mail/*/manifests/overlays/dev"}]}}],` +
 			`"template":{"spec":{"source":{"targetRevision":"HEAD"}}}}}`,
+		"applicationsets.argoproj.io/clients":                        `{"spec":{"generators":[{"list":{"elements":[{"name":"alarmi"}]}}]}}`,
 		"clusterissuers.cert-manager.io/letsencrypt-prod":            `{"spec":{"acme":{"server":"https://acme-v02.api.letsencrypt.org/directory"}}}`,
 		"secrets/cloudflare-dns-token":                               "secret/cloudflare-dns-token",
 		"objectstores.barmancloud.cnpg.io/tosak-pg-backups":          `{"spec":{"configuration":{"destinationPath":"s3://tosak-pg-backups/"}}}`,
@@ -133,7 +134,7 @@ func TestCutsNameEveryLiveLink(t *testing.T) {
 			}
 		}
 	}
-	if n != 15 || !strings.Contains(err.Error(), "stops here") {
+	if n != 16 || !strings.Contains(err.Error(), "stops here") {
 		t.Errorf("%d links in the table; output:\n%s", n, out.String())
 	}
 }

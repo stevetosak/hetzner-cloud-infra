@@ -20,7 +20,7 @@ func repoFS(t *testing.T) fstest.MapFS {
 	t.Helper()
 	src := os.DirFS(repoRoot)
 	m := fstest.MapFS{}
-	for _, top := range []string{"core", "projects"} {
+	for _, top := range []string{"core", "projects", ClientsDir} {
 		err := fs.WalkDir(src, top, func(p string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || !(strings.HasSuffix(p, ".yaml") || strings.HasSuffix(p, ".json")) {
 				return err
@@ -184,7 +184,7 @@ func TestEachRuleFires(t *testing.T) {
 			edit(t, m, AppsFile, `"doma-web"`, `"doma"`)
 		}, "no entry doma-web"},
 		{"a reloaded project outside Reloader's scope", func(t *testing.T, m fstest.MapFS) {
-			edit(t, m, ReloaderFile, "--namespaces=authos,doma,mail,redis,reloader", "--namespaces=authos,mail,redis,reloader")
+			edit(t, m, ReloaderFile, "--namespaces=alarmi,authos,doma,mail,redis,reloader", "--namespaces=alarmi,authos,mail,redis,reloader")
 		}, "--namespaces does not name doma"},
 		{"a reloaded project outside the core AppProject", func(t *testing.T, m fstest.MapFS) {
 			edit(t, m, AppProjectsFile, "    - {server: https://kubernetes.default.svc, namespace: doma}\n", "")
@@ -241,6 +241,68 @@ func TestEachRuleFires(t *testing.T) {
 			edit(t, m, catalog.FileName, "    file: projects/authos/api/manifests/credentials.enc.yaml\n",
 				"    file: projects/authos/api/manifests/credentials.enc.yaml\n    rehearsal: omit\n")
 		}, "authos/credentials has rehearsal: omit, but no rehearsal namespace holds it"},
+		{"a Client AppProject that admits every kind", func(t *testing.T, m fstest.MapFS) {
+			edit(t, m, AppProjectsFile, "    - {group: apps, kind: Deployment}\n", "    - {group: '*', kind: '*'}\n")
+		}, "AppProject alarmi admits */*"},
+		{"a Client AppProject without a whitelist", func(t *testing.T, m fstest.MapFS) {
+			edit(t, m, AppProjectsFile, "  namespaceResourceWhitelist:\n    - {group: apps, kind: Deployment}\n    - {group: '', kind: Service}\n"+
+				"    - {group: '', kind: ConfigMap}\n    - {group: gateway.networking.k8s.io, kind: HTTPRoute}\n", "")
+		}, "AppProject alarmi has no namespaceResourceWhitelist"},
+		{"a Client AppProject with cluster-scoped kinds", func(t *testing.T, m fstest.MapFS) {
+			edit(t, m, AppProjectsFile, "      namespace: alarmi\n  clusterResourceWhitelist: []\n",
+				"      namespace: alarmi\n  clusterResourceWhitelist:\n    - {group: '', kind: Namespace}\n")
+		}, "AppProject alarmi admits cluster-scoped kinds"},
+		{"a Client AppProject that reads another repository", func(t *testing.T, m fstest.MapFS) {
+			edit(t, m, AppProjectsFile, "    - https://github.com/stevetosak/alarmi.mk.git\n",
+				"    - https://github.com/stevetosak/alarmi.mk.git\n    - https://github.com/stevetosak/hetzner-cloud-infra.git\n")
+		}, "AppProject alarmi has sourceRepos"},
+		{"a Client AppProject that writes another namespace", func(t *testing.T, m fstest.MapFS) {
+			edit(t, m, AppProjectsFile, "      namespace: alarmi\n  clusterResourceWhitelist: []\n",
+				"      namespace: alarmi\n    - server: https://kubernetes.default.svc\n      namespace: doma\n  clusterResourceWhitelist: []\n")
+		}, "AppProject alarmi has destinations [alarmi doma]"},
+		{"a Client without a namespace file", func(t *testing.T, m fstest.MapFS) {
+			delete(m, ClientNamespaceFile("alarmi"))
+		}, "clients/alarmi/namespace.yaml"},
+		{"a Client namespace without Pod Security restricted", func(t *testing.T, m fstest.MapFS) {
+			edit(t, m, ClientNamespaceFile("alarmi"), "pod-security.kubernetes.io/enforce: restricted\n", "pod-security.kubernetes.io/enforce: baseline\n")
+		}, "does not carry pod-security.kubernetes.io/enforce: restricted"},
+		{"a Client without a LimitRange", func(t *testing.T, m fstest.MapFS) {
+			edit(t, m, LimitRangesDir+"/kustomization.yaml", "  - alarmi\n", "")
+		}, "core/limit-ranges/kustomization.yaml: does not list alarmi"},
+		{"a Client LimitRange without the client component", func(t *testing.T, m fstest.MapFS) {
+			edit(t, m, LimitRangesDir+"/alarmi/kustomization.yaml", "components:\n  - ../client\n", "")
+		}, "does not take the component ../client"},
+		{"a Client on a shared listener", func(t *testing.T, m fstest.MapFS) {
+			s := string(m[GatewayFile].Data)
+			m[GatewayFile] = &fstest.MapFile{Data: []byte(strings.Replace(s,
+				"values: [gateway, argocd, authos, doma, tosak-net, mail, monitoring]", "values: [gateway, argocd, authos, doma, tosak-net, mail, monitoring, alarmi]", 1))}
+		}, "listener http has no hostname and admits the Client alarmi"},
+		{"a Client listener that admits a second namespace", func(t *testing.T, m fstest.MapFS) {
+			s := string(m[GatewayFile].Data)
+			m[GatewayFile] = &fstest.MapFile{Data: []byte(strings.Replace(s, "values: [alarmi]", "values: [alarmi, doma]", 1))}
+		}, "listener https-alarmi-mk admits [alarmi doma]"},
+		{"a Client no listener admits", func(t *testing.T, m fstest.MapFS) {
+			s := string(m[GatewayFile].Data)
+			m[GatewayFile] = &fstest.MapFile{Data: []byte(strings.ReplaceAll(s, "values: [alarmi]", "values: [other]"))}
+		}, "no listener admits the Client alarmi"},
+		{"a Client host without a probe", func(t *testing.T, m fstest.MapFS) {
+			edit(t, m, "core/monitoring/probes/public-hosts.yaml", "        - https://www.alarmi.mk/\n", "")
+		}, "core/gateway/gateway.yaml: host www.alarmi.mk has no probe"},
+		{"a Client outside Reloader's scope", func(t *testing.T, m fstest.MapFS) {
+			edit(t, m, ReloaderFile, "--namespaces=alarmi,authos,doma,mail,redis,reloader", "--namespaces=authos,doma,mail,redis,reloader")
+		}, "--namespaces does not name alarmi"},
+		{"a Client outside the core AppProject", func(t *testing.T, m fstest.MapFS) {
+			edit(t, m, AppProjectsFile, "    - {server: https://kubernetes.default.svc, namespace: alarmi}\n", "")
+		}, "alarmi gets a LimitRange from core-limit-ranges, but is not a destination"},
+		{"a Client in the deploy catalog", func(t *testing.T, m fstest.MapFS) {
+			edit(t, m, AppsFile, "{\n", "{\n  \"alarmi\": { \"repo\": \"stevetosak/alarmi.mk\", \"tagPrefix\": \"v\" },\n")
+		}, "names the Client alarmi; the deploy catalog is public"},
+		{"a Client that is also a project", func(t *testing.T, m fstest.MapFS) {
+			edit(t, m, ClientsAppSetFile, "{name: alarmi,", "{name: doma,")
+		}, "doma is a Client and a project"},
+		{"a Client repository that is not https", func(t *testing.T, m fstest.MapFS) {
+			edit(t, m, ClientsAppSetFile, "repoURL: https://github.com/stevetosak/alarmi.mk.git", "repoURL: git@github.com:stevetosak/alarmi.mk.git")
+		}, `repoURL "git@github.com:stevetosak/alarmi.mk.git" is not https://`},
 		{"a rehearsed project's issued key without its rehearsal item", func(t *testing.T, m fstest.MapFS) {
 			edit(t, m, catalog.FileName, "        field: password\n        rehearsalItem: kluster/mail-admin-rehearsal\n", "        field: password\n")
 		}, "mail/admin.password is issued"},

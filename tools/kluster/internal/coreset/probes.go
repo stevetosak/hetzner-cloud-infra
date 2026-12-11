@@ -12,8 +12,9 @@ import (
 // checkProbes proves that every public host has a probe and every probe a
 // host (ADR 0011): each hostname of an HTTPRoute the live environment syncs
 // (the core list's builds and the httproute.yaml of each listed project, as
-// the seed reads them) is the host of a static target of a Probe in a core
-// build, and each such target's host is a hostname of one of those routes.
+// the seed reads them) and each hostname of a Client's listener is the host
+// of a static target of a Probe in a core build, and each such target's host
+// is one of those hostnames.
 // A route without a probe would go down unseen; a probe without a route
 // would page for a host nobody serves.
 //
@@ -34,6 +35,15 @@ func checkProbes(fsys fs.FS, core []Element) []error {
 	idx, errs, err := indexHosts(fsys, files)
 	if err != nil {
 		return []error{err}
+	}
+	// A Client's routes are in its own repository: the hostnames of its
+	// listeners stand for them (ADR 0015, Amendment 2026-12-11).
+	hosts, err := clientHosts(fsys)
+	if err != nil {
+		return []error{err}
+	}
+	for h, f := range hosts {
+		idx.routes[h] = f
 	}
 	return append(errs, idx.drift()...)
 }

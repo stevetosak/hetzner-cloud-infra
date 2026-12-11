@@ -75,7 +75,7 @@ func TestAddProjectRegistersEverywhereTheCheckAsks(t *testing.T) {
 		{ProjectsAppSetFile, "          - path: projects/mail/*/manifests/overlays/dev\n          - path: projects/example/*/manifests/overlays/dev\n"},
 		{AppProjectsFile, "    - {server: https://kubernetes.default.svc, namespace: mail}\n    - {server: https://kubernetes.default.svc, namespace: example}\n"},
 		{AppProjectsFile, "      kind: '*'\n---\napiVersion: argoproj.io/v1alpha1\nkind: AppProject\nmetadata:\n  name: example\n"},
-		{AppProjectsFile, "      kind: '*'\n---\n# THE CORE PROJECT"},
+		{AppProjectsFile, "      kind: '*'\n---\n# A CLIENT'S PROJECT"},
 		{LimitRangesDir + "/kustomization.yaml", "  - mail\n  - example\n"},
 		{AppsFile, `  "mail-stalwart": { "repo": null, "tagPrefix": "v" },` + "\n" +
 			`  "example-web": { "repo": "stevetosak/example", "tagPrefix": "web-v", "host": "example.tosak.net" }` + "\n}"},

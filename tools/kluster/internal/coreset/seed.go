@@ -21,8 +21,12 @@ type Seed struct {
 	// CRDFiles are every core/<dir>/crds.yaml, listed directory or not:
 	// core/gateway-api holds CRDs only and syncs nothing.
 	CRDFiles []string
-	// NamespaceFiles are the namespace files of each listed directory and
-	// of each project the environment syncs.
+	// Clients are the Clients the environment syncs: on live the clients
+	// ApplicationSet's list, in a rehearsal none (its cut deletes that
+	// ApplicationSet).
+	Clients []string
+	// NamespaceFiles are the namespace files of each listed directory, of
+	// each project and of each Client the environment syncs.
 	NamespaceFiles []string
 }
 
@@ -49,16 +53,28 @@ func SeedFor(fsys fs.FS, rehearsal bool) (*Seed, error) {
 	if err != nil {
 		return nil, err
 	}
+	if !rehearsal {
+		clients, err := Clients(fsys)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range clients {
+			s.Clients = append(s.Clients, c.Name)
+		}
+	}
 	if s.CRDFiles, err = fs.Glob(fsys, "core/*/crds.yaml"); err != nil {
 		return nil, err
 	}
-	dirs := make([]string, 0, len(s.Elements)+len(s.Projects))
+	dirs := make([]string, 0, len(s.Elements)+len(s.Projects)+len(s.Clients))
 	for _, e := range s.Elements {
 		// A rehearsal cut builds on core/<dir>, which holds the namespace file.
 		dirs = append(dirs, "core/"+e.Dir)
 	}
 	for _, p := range s.Projects {
 		dirs = append(dirs, "projects/"+p)
+	}
+	for _, c := range s.Clients {
+		dirs = append(dirs, ClientsDir+"/"+c)
 	}
 	for _, d := range dirs {
 		for _, n := range namespaceFiles {

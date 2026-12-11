@@ -1,0 +1,21 @@
+# The namespace of the alarmi.mk shop, a Client's application (ADR 0015,
+# Amendment 2026-12-11). The services seed applies it, as every namespace;
+# Argo CD owns no Namespace.
+#
+# Pod Security `restricted` refuses at admission a pod that runs as root,
+# keeps a capability, allows privilege escalation, has no RuntimeDefault
+# seccomp profile or mounts a hostPath. Enforce is pinned to the cluster's
+# version, so an upgrade does not tighten the rules under a running shop;
+# warn and audit follow the newest rules, so a tightening shows as a warning
+# on the next apply first.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: alarmi
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: v1.37
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/warn-version: latest
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/audit-version: latest
