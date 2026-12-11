@@ -43,9 +43,16 @@ GRANT CONNECT ON DATABASE <db> TO cnpg_metrics_exporter;
 `postgres` and `template1` keep the default: they hold no application data,
 and `streaming_replica` (for `pg_rewind`) and the exporter use `postgres`.
 The owner keeps its own `CONNECT`, and the restore drill connects as the
-superuser. A database restored from a backup keeps its grants. 🔴 Assumed
-until the first run is checked: `has_database_privilege` and a connection
-attempt as `alarmi` prove it after the REVOKE.
+superuser. A database restored from a backup keeps its grants, because they
+are part of the cluster's catalog.
+
+Done on `alarmi`, `authos`, `doma` and `mail` on 2026-12-11 at 22:21 UTC.
+Proven at once: `has_database_privilege` gives `alarmi` CONNECT on `alarmi`
+alone, and a connection as `alarmi` with `sslmode=require` to `doma`,
+`authos` and `mail` failed with `permission denied for database`; the
+exporters of both instances reported `cnpg_collector_last_collection_error
+0` with `pg_extensions` rows for all five databases, and the applications'
+connections as `tosak` stayed.
 
 ## Why a download and not a chart
 
