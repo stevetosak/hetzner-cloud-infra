@@ -1,0 +1,36 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: repo-alarmi
+    namespace: argocd
+    labels:
+        argocd.argoproj.io/secret-type: repository
+type: Opaque
+data:
+    project: ENC[AES256_GCM,data:gM17CC7MNGw=,iv:BYL2SY02X8RLgtY32yoIa26i3npWGwGhdyedtRs980w=,tag:MZrPKfE/tQKWi3La2TKLQA==,type:str]
+    type: ENC[AES256_GCM,data:aNayig==,iv:+100JbxV9nidNjGsSXL9xxGiF8lDR/aU7F4ZwM074Sk=,tag:tlrmKprw5YMqAPkXCMDYug==,type:str]
+    url: ENC[AES256_GCM,data:jtFLrLBOG4kQ/kPq+MkhxyzQ4FwEXu6cmxc4sG41pSc52T0QuBqvluv5sLWqODHZBgxkFVrH+r9S34m4,iv:sCdbfGG1PzWw9EV+3OkFIr+X9ij829FY2det/M/acNQ=,tag:x9BicbIwtpRditPt9jpazQ==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBLa1JmMlF1OTF6NTBvV3R0
+            d1gwRmZOcTRaYXNnRUlkNnhxUnJGeGY1aDBjCk5HT0F5cVJkeUtpc2dJYVN4dDB4
+            K0x3SkdVNmZTYlZMb3NmdE9mMGZkcFUKLS0tIENsNmVjZFl4V0N2SElpQkxtazhZ
+            UDNjaHZyd0NPTkxNRnExbEpPbThBbUkKeXx011DV1P/BzoQ9wy3tFTOXcMIqNQJ+
+            fCXNB2qshP90Inu5ZuMuNv8iTcL/S6+kFXVK8cZYS8hyPuyPcsOTFA==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1djev7m4tq9z9lgrd8r3unhlzgzfkx3j6vz6dltu4rumqnnu7fq5q0aqtnd
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBCajFUSnQrOVdwZW1qbjFK
+            MTYwZ29MR3paNnhBazRJdTZaQnpZV3oyemhNCkUwZ2pVK3hWSFVuOHd6U0JWZXF2
+            YmlGQ3lSekNHc2w0WkM0MzlIeFZ3R2cKLS0tIG44eHUvVmVpb0txbk9KR3NqL3J6
+            OVpYSnhWNVhYTnlxclg3M3dsMmttK0UKe/0/QgX/269PX41DdZUIzRgnSqrd/tzr
+            W/aZi650FSiz/DGsCTtm/vby2JZeyM0rKNMDikEzGZ+7YJ0wm98vpg==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age167896gaqg05ht7eaa78z2jhk4p9gxnyfep8ft3f8cvu8wh3dd3hscv3n8j
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-11T22:36:37Z"
+    mac: ENC[AES256_GCM,data:lByK3uDzfaVrz39GwBG4Oyyo6tEdGn/g8o/+1/q7xGNaSsevsV5Yjq8I1YwHB6StVS8bNhcVp7R7oMIogNji5Pz1VXgfhVgWPOXeRGJG3J8drCJlNl7lpQ0go8jXUKpci5JeKJ10cuVlO4ctweNzSwcyX+a7vYbSZTV0gq4KVt8=,iv:2zCzTI37mG1mbGsRtTqpdUO58RZlTELsv+VwuthLRBk=,tag:jpmqXC++9o9TSOmUSYsdxQ==,type:str]
+    version: 3.13.3
