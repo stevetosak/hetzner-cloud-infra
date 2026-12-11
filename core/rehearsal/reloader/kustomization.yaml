@@ -8,7 +8,7 @@
 # pair stays.
 #
 # A new project in reloader.yaml needs its pair added here too, unless it is
-# rehearsed.
+# rehearsed; a Client's namespace always does.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
@@ -42,3 +42,19 @@ patches:
       metadata:
         name: reloader-reloader-role-binding
         namespace: doma
+  # alarmi: a Client's namespace, never in a rehearsal (the clients
+  # ApplicationSet is deleted there, core/rehearsal/argocd).
+  - patch: |-
+      $patch: delete
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: Role
+      metadata:
+        name: reloader-reloader-role
+        namespace: alarmi
+  - patch: |-
+      $patch: delete
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: RoleBinding
+      metadata:
+        name: reloader-reloader-role-binding
+        namespace: alarmi

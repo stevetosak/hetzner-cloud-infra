@@ -1,0 +1,39 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: repo-alarmi
+    namespace: argocd
+    labels:
+        argocd.argoproj.io/secret-type: repository
+type: Opaque
+data:
+    githubAppID: ENC[AES256_GCM,data:Gig09d4x/FsUCHTp,iv:u+L3kOrvjecy455MRQ/KqQ15nWaSOJ8HxIQ+859FgWE=,tag:g1XArPkPGzhbaUs25OQjVA==,type:str]
+    githubAppInstallationID: ENC[AES256_GCM,data:RVkSOjdN2cnYUld7,iv:IZT+Dcf6qoWySCYZhvskqJ2D6kwdpPiEckVVcOXbAj0=,tag:xmdM0+zXTl7jcNTfp8rSIw==,type:str]
+    githubAppPrivateKey: ENC[AES256_GCM,data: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,iv:bVeQmRKyoOg36c20c60JLqLw87B9TZYeLva0hPoN+jw=,tag:jOnDiuggi3QdqO3+ZNtrwQ==,type:str]
+    project: ENC[AES256_GCM,data:WPG/DSFZhhg=,iv:EJGWGMO4GD/ikjh8L4KGZVIuRjJa0WAeKGH1ygL3vls=,tag:HdiIAG+oFeRylFjFePwk7A==,type:str]
+    type: ENC[AES256_GCM,data:BC39JQ==,iv:8XHZxCZys2rZJhkmlBIFWtrcR3iXIJbSCcxXjvCp+84=,tag:jRfZi61Jpx4ddqFQWMm5aQ==,type:str]
+    url: ENC[AES256_GCM,data:p+a459t0aYvYJsCUUeqnujVF8aN8IwrxOxNA4EpA2pXyq9vtM/VoTu97Te4YKV8E0nDzMo70g/Os+icl,iv:bSz1AEpEyskGR2fSWo+5ACSTsWNFJB9p875wlJCLJqU=,tag:DvqvPsdJzZGoD++b+AfZWg==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSA2dDZ3YitWbWhmRG1Pc0NY
+            NWlyNEg4UlhtQWZZRTNiNnNUQ080RG9Bd0FnCmNLekZTYTl1RU8rRHZQMUQwazRt
+            ZCtVQ3lYNTBvK014QTV2Mm9idXQyNXcKLS0tIGZ4QkpSM2ExYTcyQm5tcWpTeml1
+            MUxGRWZQSHppWW54UlBLSCtLNjlWQ3cK0eiR7BiPIpiIBRSpqrzjR2OxaplTAeY/
+            39ZzATo9nHP8C/IOtuZ6xD2FqQU0tBZGSC/Qa6I5UN+OfucMsO3xEQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1djev7m4tq9z9lgrd8r3unhlzgzfkx3j6vz6dltu4rumqnnu7fq5q0aqtnd
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBtL1JQMUtFc2FoZ0VCUkc3
+            dnZONDRINTA2Mlllcm5ncTJVcmhSSFFEZUEwCjFjbm9yc09YaFoxRlloVkpkdXRR
+            VzhPeEUvM3Zucm5YcVhFZkNwSVd2SkEKLS0tIHgvVWxZbnJ4Qlo0ektMbGtBVElF
+            R1kyOXdIOEsxUVZOb1hmVnhDL1pkTWcKsGa9CXKnpeh5jqKMn2vdTpwtaqKYfheH
+            BOhyYtUaRX0kEM/ceD4gtFtQPOnBr4auraTRYoq6mX+A1HbNkZKZMQ==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age167896gaqg05ht7eaa78z2jhk4p9gxnyfep8ft3f8cvu8wh3dd3hscv3n8j
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-11T23:13:40Z"
+    mac: ENC[AES256_GCM,data:grx13asViP1YjEid88LDb2TL2hOQ7zu6MzJQ9CHY9WQMIkGO+GJ0sgNF2XR+KX4STqoFETWhYJfNKEKJPTN9exIT42BLKeUYRNUfLBiN9bBJYERIf7XRYHmia06/7K8gJKhebClMsjELlHTnsEQgyQA1Pcyq/6DtMi3ve1csKdc=,iv:4lgBABvhyoPq8Fr5E1UD0GUjgjT2HMdLIwZLc6jB2bA=,tag:z2U7aMHTAkEcmMguv4ickg==,type:str]
+    version: 3.13.3

@@ -18,10 +18,16 @@ Vertical Pod Autoscaler sets their requests in place
 a default limit would come back at admission. A client namespace keeps the
 base with its default limit.
 
+- **A Client's namespace** adds the component [`client`](client/kustomization.yaml)
+  instead (ADR 0015, Amendment 2026-12-11): a default CPU limit of `500m` and
+  the ResourceQuota `client` (`200m` and `384Mi` requested, `1` CPU and
+  `768Mi` in limits, 4 pods, no `LoadBalancer`, `NodePort` or volume claim).
+  A Client that needs more gets a patch in its own directory, after a
+  measured peak.
 - **Layout.** `base/` holds the object without a namespace; each
   `<namespace>/` directory sets its namespace on the base, and an own
-  namespace adds `own-workloads`. A new project adds its directory and lists
-  it in `kustomization.yaml`.
+  namespace adds `own-workloads`, a Client's `client`. A new project adds its
+  directory and lists it in `kustomization.yaml`.
 - **Checked.** `kluster services check` (CI `services-check.yml`) fails when
   a project in the `projects` generator list has no directory here, when the
   directory sets another namespace, or when the `core` AppProject does not

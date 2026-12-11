@@ -98,6 +98,43 @@ spec:
     - group: '*'
       kind: '*'
 ---
+# A CLIENT'S PROJECT (ADR 0015, Amendment 2026-12-11)
+#
+# The Application of core/argocd/clients-applicationset.yaml with the same
+# name. Narrower than a project's AppProject on purpose, because the
+# Client's repository, not this one, holds the manifests:
+#
+#   sourceRepos                 the Client's repository only.
+#   destinations                the Client's namespace only.
+#   clusterResourceWhitelist    EMPTY: no cluster-scoped kind.
+#   namespaceResourceWhitelist  the four kinds a Client's overlay may hold,
+#                               and nothing else: no Secret (the platform
+#                               makes it), no Role, no ServiceAccount, no
+#                               NetworkPolicy, no PersistentVolumeClaim. A
+#                               Service of type LoadBalancer or NodePort is
+#                               refused by the ResourceQuota
+#                               (core/limit-ranges/client).
+#
+# `kluster services check` refuses a Client AppProject that is wider.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: alarmi
+  namespace: argocd
+spec:
+  description: alarmi — the alarmi.mk shop of a Client, from its own repository, in the alarmi namespace
+  sourceRepos:
+    - https://github.com/stevetosak/alarmi.mk.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: alarmi
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - {group: apps, kind: Deployment}
+    - {group: '', kind: Service}
+    - {group: '', kind: ConfigMap}
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute}
+---
 # THE CORE PROJECT (ADR 0010, Amendment 2026-10-22)
 #
 # Every Application of core/argocd/core-applicationset.yaml. Wider than a
@@ -143,6 +180,9 @@ spec:
     - {server: https://kubernetes.default.svc, namespace: doma}
     - {server: https://kubernetes.default.svc, namespace: tosak-net}
     - {server: https://kubernetes.default.svc, namespace: mail}
+    # A Client's namespace: its LimitRange and ResourceQuota
+    # (core/limit-ranges) and Reloader's Role (core/reloader).
+    - {server: https://kubernetes.default.svc, namespace: alarmi}
     # metrics-server's RoleBinding to extension-apiserver-authentication-reader
     # lives there. Little extra privilege: ClusterRoleBinding is already allowed.
     - {server: https://kubernetes.default.svc, namespace: kube-system}

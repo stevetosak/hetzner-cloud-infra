@@ -43,7 +43,11 @@ var servicesCheckCmd = &cobra.Command{
 		"(CRDs, Namespaces, *.enc.yaml, pg-cluster.yaml, values), a rehearsal element the main " +
 		"core list does not have, and a project in the projects generator that lacks its " +
 		"AppProject, namespace file, Gateway listeners, deploy catalog entry or Reloader scope; " +
-		"and a host of a synced HTTPRoute with no Probe target, or a Probe target no synced route serves (ADR 0011).",
+		"a Client in the clients ApplicationSet whose AppProject is wider than its repository, namespace " +
+		"and kinds, whose namespace is not Pod Security restricted, that lacks its LimitRange and quota, " +
+		"its own Gateway listeners or Reloader scope, or that is in the public deploy catalog (ADR 0015); " +
+		"and a host of a synced HTTPRoute or a Client listener with no Probe target, or a Probe target " +
+		"no such host serves (ADR 0011).",
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		root, err := repositoryRoot(cmd)
@@ -65,8 +69,12 @@ var servicesCheckCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "%d core Application(s) and %d project(s) checked: the synced files agree\n",
-			len(core), len(projects))
+		clients, err := coreset.Clients(fsys)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(cmd.OutOrStdout(), "%d core Application(s), %d project(s) and %d Client(s) checked: the synced files agree\n",
+			len(core), len(projects), len(clients))
 		return nil
 	},
 }

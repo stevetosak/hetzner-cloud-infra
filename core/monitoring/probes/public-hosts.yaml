@@ -61,7 +61,11 @@ spec:
 # its pod (the chart's monitors and kube-state-metrics rules). A host that
 # drops Access fails here, also when it still answers 302 (Grafana's /login).
 # argocd.tosak.net went behind Access on 2026-11-01; mail-admin.tosak.net is
-# behind Access from its first day.
+# behind Access from its first day. alarmi.mk, a Client's shop, is behind
+# Access until its launch, www included; at the launch the apex moves to
+# public-hosts-2xx (its liveness path /healthz) and www to a 301 check.
+# Their routes are in the Client's repository; `kluster services check`
+# counts the hostnames of the Client's listeners in core/gateway/gateway.yaml.
 apiVersion: monitoring.coreos.com/v1
 kind: Probe
 metadata:
@@ -80,3 +84,5 @@ spec:
         - https://argocd.tosak.net/
         - https://grafana.tosak.net/
         - https://mail-admin.tosak.net/
+        - https://alarmi.mk/
+        - https://www.alarmi.mk/

@@ -48,6 +48,7 @@ func Check(fsys fs.FS) []error {
 	errs = append(errs, checkRehearsal(fsys, core)...)
 	errs = append(errs, checkRehearsalProjects(fsys)...)
 	errs = append(errs, checkProjects(fsys, dests)...)
+	errs = append(errs, checkClients(fsys, dests)...)
 	errs = append(errs, checkProbes(fsys, core)...)
 	for _, rehearsal := range []bool{false, true} {
 		s, err := SeedFor(fsys, rehearsal)
@@ -255,8 +256,9 @@ func checkKustomization(fsys fs.FS, dir string) []error {
 
 // kustomization is the part of a kustomization.yaml the checks read.
 type kustomization struct {
-	Namespace string   `yaml:"namespace"`
-	Resources []string `yaml:"resources"`
+	Namespace  string   `yaml:"namespace"`
+	Resources  []string `yaml:"resources"`
+	Components []string `yaml:"components"`
 }
 
 // readKustomization reads dir's kustomization.yaml, as written.
@@ -346,7 +348,7 @@ func checkProjects(fsys fs.FS, coreDests []string) []error {
 	if err != nil {
 		return []error{err}
 	}
-	listeners, err := gatewayNamespaces(fsys)
+	listeners, err := gatewayListeners(fsys)
 	if err != nil {
 		return []error{err}
 	}
@@ -374,9 +376,11 @@ func checkProjects(fsys fs.FS, coreDests []string) []error {
 			errs = append(errs, err)
 		}
 		errs = append(errs, checkLimitRange(fsys, p, limitRanges, coreDests)...)
-		for name, nss := range listeners {
-			if !slices.Contains(nss, p) {
-				errs = append(errs, fmt.Errorf("%s: listener %s does not admit routes from %s", GatewayFile, name, p))
+		// A listener with a hostname is a Client's (checkClients); the
+		// shared ones, without, admit every project.
+		for _, l := range listeners {
+			if l.Hostname == "" && !slices.Contains(l.Namespaces, p) {
+				errs = append(errs, fmt.Errorf("%s: listener %s does not admit routes from %s", GatewayFile, l.Name, p))
 			}
 		}
 		comps, err := Components(fsys, p)
@@ -425,9 +429,16 @@ func checkLimitRange(fsys fs.FS, project string, listed, coreDests []string) []e
 	return errs
 }
 
-// gatewayNamespaces returns, per listener of the Gateway tosak, the
-// namespaces its allowedRoutes selector admits.
-func gatewayNamespaces(fsys fs.FS) (map[string][]string, error) {
+// listener is one listener of the Gateway tosak: its name, its hostname
+// ("" for a shared listener, which matches every host) and the namespaces
+// its allowedRoutes selector admits.
+type listener struct {
+	Name, Hostname string
+	Namespaces     []string
+}
+
+// gatewayListeners returns the listeners of the Gateway tosak, in order.
+func gatewayListeners(fsys fs.FS) ([]listener, error) {
 	o, err := find(fsys, GatewayFile, "Gateway", "tosak")
 	if err != nil {
 		return nil, err
@@ -436,6 +447,7 @@ func gatewayNamespaces(fsys fs.FS) (map[string][]string, error) {
 		Spec struct {
 			Listeners []struct {
 				Name          string `yaml:"name"`
+				Hostname      string `yaml:"hostname"`
 				AllowedRoutes struct {
 					Namespaces struct {
 						From     string `yaml:"from"`
@@ -454,7 +466,7 @@ func gatewayNamespaces(fsys fs.FS) (map[string][]string, error) {
 	if err := o.Node.Decode(&gw); err != nil {
 		return nil, fmt.Errorf("%s: %w", GatewayFile, err)
 	}
-	out := map[string][]string{}
+	var out []listener
 	for _, l := range gw.Spec.Listeners {
 		var nss []string
 		for _, m := range l.AllowedRoutes.Namespaces.Selector.MatchExpressions {
@@ -462,7 +474,7 @@ func gatewayNamespaces(fsys fs.FS) (map[string][]string, error) {
 				nss = append(nss, m.Values...)
 			}
 		}
-		out[l.Name] = nss
+		out = append(out, listener{Name: l.Name, Hostname: l.Hostname, Namespaces: nss})
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("%s: the Gateway has no listener", GatewayFile)

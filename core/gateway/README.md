@@ -11,9 +11,21 @@ Envoy Gateway and the one shared `Gateway` that every public host attaches to
 | `envoy-gateway-values.yaml` | The values that produced it. |
 | `render.sh` | Renders `envoy-gateway.yaml`. |
 | `strip-gatewayapi-crds.py` | The filter `render.sh` pipes through. Read the next section before deleting it. |
-| `certificate.yaml` | The one wildcard certificate the listeners serve. |
+| `certificate.yaml` | The wildcard certificate the two shared listeners serve. |
+| `client-certificates.yaml` | One certificate per Client domain, served by that Client's own listeners. |
 | `crds.yaml` | Envoy Gateway's own CRDs, split from the render. The kluster seed applies them. |
 | `kustomization.yaml` | What the Application `core-gateway` syncs. |
+
+The two shared listeners, `http` and `https`, have no hostname and admit the
+namespaces of the operator's own applications. A Client's host gets an HTTPS
+listener of its own, with that hostname, the Client's certificate and the
+Client's namespace alone in `allowedRoutes` (ADR 0015, Amendment 2026-12-11):
+the hostname bounds what the Client's routes can claim, and a request for the
+Client's host matches the more specific listener. The Client's zone needs the
+same origin lock as `tosak.net` (the leaf of `cloudflare-aop-ca.yaml`
+uploaded at zone level, SSL/TLS Full (strict)), and the DNS-01 token in
+`cert-manager/cloudflare-dns-token` must reach the zone, or the certificate
+is never issued.
 
 ## 🔴 The chart installs the EXPERIMENTAL Gateway API channel by default
 

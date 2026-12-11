@@ -16,6 +16,18 @@
 # `gateway` is in the list for routes that belong to no application: the
 # HTTP-to-HTTPS redirect below, and whatever eventually answers the apex and
 # `www`.
+#
+# A CLIENT'S HOSTS HAVE LISTENERS OF THEIR OWN (ADR 0015, Amendment
+# 2026-12-11), one per host, each with that `hostname`, the Client's
+# certificate (client-certificates.yaml) and its namespace alone in
+# `allowedRoutes`. The hostname is the boundary: a route attached there gets
+# only that host, so a Client's namespace cannot claim a tosak.net host, and
+# a request for the Client's host matches its listener, never the shared one
+# (the most specific listener wins). A Client's namespace is never in the two
+# shared listeners. The Client's own HTTPRoutes name the listener by
+# `sectionName`. `kluster services check` refuses a Client on a shared
+# listener and a Client listener without a hostname or with a second
+# namespace. Port 80 needs nothing: `http-to-https` redirects every host.
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
@@ -51,3 +63,39 @@ spec:
               - key: kubernetes.io/metadata.name
                 operator: In
                 values: [gateway, argocd, authos, doma, tosak-net, mail, monitoring]
+    # The alarmi.mk shop (clients/alarmi). Its route `alarmi` serves the apex;
+    # `alarmi-www` answers www with a 301 to the apex.
+    - name: https-alarmi-mk
+      protocol: HTTPS
+      port: 443
+      hostname: alarmi.mk
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: alarmi-mk-tls
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values: [alarmi]
+    - name: https-www-alarmi-mk
+      protocol: HTTPS
+      port: 443
+      hostname: www.alarmi.mk
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: alarmi-mk-tls
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values: [alarmi]

@@ -28,7 +28,7 @@ func repoCopy(t *testing.T) string {
 		}
 		return os.WriteFile(to, data, 0o644)
 	}
-	for _, top := range []string{"core", "projects"} {
+	for _, top := range []string{"core", "projects", coreset.ClientsDir} {
 		err := fs.WalkDir(src, top, func(p string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() {
 				return err

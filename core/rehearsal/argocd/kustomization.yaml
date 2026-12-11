@@ -10,6 +10,10 @@
 #                              `rehearsal`. The seed makes their Namespaces
 #                              and Secrets (rehearsalItem values); a project
 #                              that is not listed does not run.
+#   clients ApplicationSet     deleted: a Client's application is never
+#                              rehearsed. Its namespace and its repository
+#                              credential exist on live only (ADR 0015,
+#                              Amendment 2026-12-11).
 #   core ApplicationSet        the rehearsal list: limit-ranges out (it
 #                              writes only into application namespaces),
 #                              cert-manager, argocd, cnpg, monitoring,
@@ -72,3 +76,10 @@ patches:
       - op: replace
         path: /spec/template/spec/source/targetRevision
         value: rehearsal
+  - patch: |-
+      $patch: delete
+      apiVersion: argoproj.io/v1alpha1
+      kind: ApplicationSet
+      metadata:
+        name: clients
+        namespace: argocd

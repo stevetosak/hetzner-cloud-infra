@@ -14,7 +14,7 @@ other app's credentials reach it.
 | `namespace.yaml` | `cnpg-system` (the operator) and `pg-cluster` (the cluster) |
 | `db-credentials.enc.yaml` | The `db-credentials` Secret, SOPS-encrypted. `secrets.yaml` at the top describes it |
 | `cluster/` | The `Cluster`, built by `kluster db create` and never synced: `fresh/pg-cluster.yaml` (2 instances, 10Gi each on `hcloud-volumes-retain` from `core/hcloud/storageclasses.yaml`, where a deleted PVC leaves its Hetzner volume behind, archiving through the plugin) and `recover/` (the same Cluster reading the previous generation). See `cluster/README.md` |
-| `databases/<project>.yaml` | One `Database` per project database. A Client's owner role is in `cluster/fresh/pg-cluster.yaml` `spec.managed.roles`, its password in `<project>-db-credentials.enc.yaml` |
+| `databases/<project>.yaml` | One `Database` per project database. A Client's owner role is in `cluster/fresh/pg-cluster.yaml` `spec.managed.roles`, its password in `<project>-db-credentials.enc.yaml`. A new database needs the two grants below by hand |
 | `plugin-barman-cloud.yaml` | The barman-cloud CNPG-I plugin, upstream `v0.15.1` `manifest.yaml` without its CRD |
 | `objectstore.yaml` | Where backups go: R2 bucket `tosak-pg-backups`, zstd WAL, 30-day retention. The only store a Cluster archives to |
 | `source-objectstore.yaml` | The Source Store `tosak-pg-backups-source`: the same bucket, read only. Every recovery reads through it, in both environments |
@@ -24,6 +24,35 @@ other app's credentials reach it.
 
 Backups, the bucket lock and why it covers only the WAL:
 `docs/runbook/cluster-services.md` step 15 and ADR 0003, Amendments.
+
+**No role connects to a database it does not own.** PostgreSQL gives
+`PUBLIC` the `CONNECT` privilege on every new database, so a Client's role
+could open the operator's databases (it reads no table there, but it sees
+their schemas). Each application database therefore revokes it, and grants
+it back to `cnpg_metrics_exporter`, the role of the default monitoring
+queries: one of them (`pg_extensions`) runs in every database, and without
+the grant its collection fails. The `Database` resource has no field for
+privileges, so a new database gets both by hand, as `postgres` on the
+primary:
+
+```sql
+REVOKE CONNECT ON DATABASE <db> FROM PUBLIC;
+GRANT CONNECT ON DATABASE <db> TO cnpg_metrics_exporter;
+```
+
+`postgres` and `template1` keep the default: they hold no application data,
+and `streaming_replica` (for `pg_rewind`) and the exporter use `postgres`.
+The owner keeps its own `CONNECT`, and the restore drill connects as the
+superuser. A database restored from a backup keeps its grants, because they
+are part of the cluster's catalog.
+
+Done on `alarmi`, `authos`, `doma` and `mail` on 2026-12-11 at 22:21 UTC.
+Proven at once: `has_database_privilege` gives `alarmi` CONNECT on `alarmi`
+alone, and a connection as `alarmi` with `sslmode=require` to `doma`,
+`authos` and `mail` failed with `permission denied for database`; the
+exporters of both instances reported `cnpg_collector_last_collection_error
+0` with `pg_extensions` rows for all five databases, and the applications'
+connections as `tosak` stayed.
 
 ## Why a download and not a chart
 

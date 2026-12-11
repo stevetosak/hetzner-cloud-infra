@@ -14,8 +14,11 @@ kubectl apply --server-side -k core/reloader
   in its base `deployment.yaml`. Today: `redis`, `authos-api`, `duster`, `doma`.
   A new Secret reader adds the annotation.
 - **Scoped, no ClusterRole.** `reloader-values.yaml` lists the watched
-  namespaces (`redis`, `authos`, `doma`). A new project that reads a Secret adds
-  its namespace there and renders again, or Reloader never sees its Secret.
+  namespaces (`redis`, `authos`, `doma`, `mail`, `alarmi`). A new project that
+  reads a Secret adds its namespace there and renders again, or Reloader never
+  sees its Secret. A Client's namespace is always listed, because the
+  platform makes its Secret; its Deployment, in the Client's repository,
+  carries `reloader.stakater.com/auto: "true"`.
 - **Annotation strategy.** A restart writes the pod-template annotation
   `reloader.stakater.com/last-reloaded-from`. The ApplicationSet ignores it, so
   ArgoCD does not report drift.

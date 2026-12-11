@@ -1,6 +1,6 @@
 ---
 title: "Applications the cluster hosts"
-description: "Each application in projects/, whether the cluster runs it, and its namespace, components, ArgoCD Applications and public hosts."
+description: "Each application in projects/ and each Client application, whether the cluster runs it, and its namespace, components, ArgoCD Applications and public hosts."
 type: reference
 topics: [gitops, kubernetes]
 ---
@@ -36,6 +36,28 @@ that day: `tosak-net-site` `Synced`, `Healthy` and `1/1` on its first deployed
 tag; `curl` gave 200 on `tosak.net` and a 302 to it on `www.tosak.net`, and
 `probe_success` was 1 for both. The route `apex-to-docs`, which had sent both
 hosts to the docs since 2026-10-25, is gone.
+
+## Client applications
+
+A Client's application is synced from the Client's own repository, which is
+private; only its platform side is in this repository. The source of truth is
+the list in
+[`core/argocd/clients-applicationset.yaml`](../../core/argocd/clients-applicationset.yaml)
+([ADR 0015, Amendment 2026-12-11](../adr/0015-applications-are-admitted-through-a-private-registry-and-described-by-a-spec-the-platform-renders.md)).
+
+| Application | Namespace | Repository and overlay | ArgoCD Application | Public hosts |
+|---|---|---|---|---|
+| alarmi | `alarmi` | `stevetosak/alarmi.mk`, `deploy/overlays/live` | `alarmi` | `alarmi.mk`; `www.alarmi.mk` redirects to it. Behind Cloudflare Access until the launch |
+
+A Client is named in these places, and `kluster services check` refuses a
+Client that lacks one or is wider than it: the element in the clients list,
+an AppProject in `core/argocd/appprojects.yaml` that admits only the Client's
+repository, namespace and four kinds, `clients/<name>/namespace.yaml` with
+Pod Security `restricted`, a directory under `core/limit-ranges/` with the
+`client` component, a Gateway listener of its own per host, Reloader's
+scope, and a Probe target per host. The Secret Catalog holds its Secrets and
+the repository credential; the deploy catalog never names it, because that
+catalog is public.
 
 ## Applications kept but not synced
 

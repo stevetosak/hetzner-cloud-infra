@@ -128,7 +128,8 @@ func TestBuildRefusesAnObjectOutsideTheNamespaces(t *testing.T) {
 		if (err != nil) != refused {
 			t.Errorf("%s in a rehearsal: %v, want refused %t", dir, err, refused)
 		}
-		if refused && err != nil && !strings.Contains(err.Error(), "Role authos/reloader-reloader-role") {
+		// The first unseeded namespace in the render's order names it.
+		if refused && err != nil && !strings.Contains(err.Error(), "Role alarmi/reloader-reloader-role") {
 			t.Errorf("%s: %v does not name the object", dir, err)
 		}
 	}

@@ -14,5 +14,6 @@ resources:
   - client-traffic-policy.yaml
   - gateway.yaml
   - certificate.yaml
+  - client-certificates.yaml
   - http-redirect.yaml
   - vpa.yaml  # ADR 0014

@@ -225,3 +225,43 @@ asks: run as a non-root user, keep no state on the local disk, and answer a
 liveness path. Checking an application against these rules before it deploys
 becomes a service of its own
 ([Contract validator](../plans/contract-validator-onboarding-proves-an-app-fits-the-platform.md)).
+
+**2026-12-11: the first Client goes live before the Registry, the chart and
+the enforcer.** The alarmi.mk shop is a Client's application and had to run,
+closed behind Cloudflare Access, before any of the three exists. The operator
+decided two interim exceptions that day, and the platform side was built to
+keep them narrow.
+
+The shop's own manifests are raw Kubernetes objects in the Client's private
+repository, read by Argo CD through a GitHub App repository credential that
+only the Client's AppProject may use. The Client's deploy workflow writes the
+image tag in that repository; neither tag-bump nor Image Updater takes part.
+A `clients` ApplicationSet with a list generator
+([core/argocd/clients-applicationset.yaml](../../core/argocd/clients-applicationset.yaml))
+stands in for the Registry: its list is the admission decision, and a
+repository that is not listed gets nothing. Unlike the Registry it is public,
+because the platform side in this repository names the Client anyway: the
+namespace, the AppProject, the Gateway listeners and the Secret Catalog
+entries. The Client's Secrets are in this repository's Secret Catalog, with
+their ciphertext in `clients/<name>/`, because kluster reads one catalog. The
+cost is the one this decision named for raw manifests: the shop carries its
+own copy of the security context, the probes and the sizes, so a platform
+standard reaches it only through a request to its owner. The contract sent
+with the first deploy lists them.
+
+The shop also runs before a NetworkPolicy enforcer exists. That breaks the
+rule that isolation comes before a Client's code runs, and it is accepted
+only while the operator's own agents write the code; a Client's own code still
+waits for the enforcer. The cheap isolation stands in: Pod Security
+`restricted` on the namespace, a ResourceQuota that also forbids
+`LoadBalancer`, `NodePort` and volumes, a LimitRange with a CPU limit, an
+AppProject that admits four namespaced kinds (Deployment, Service, ConfigMap,
+HTTPRoute) from the Client's repository only, its own database role with
+`CONNECT` revoked from `PUBLIC` on every application database, and Gateway
+listeners of its own. Each of the Client's hosts gets a listener with that
+hostname, its certificate and the Client's namespace alone in
+`allowedRoutes`, so the Client's routes can claim no other host and no other
+namespace can claim the Client's. `kluster services check` refuses a Client
+whose platform side is missing or wider than this. The Registry, the chart
+and the enforcer replace the stand-ins when they exist, and the Client moves
+to a Spec then like every other Application.
