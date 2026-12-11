@@ -47,7 +47,7 @@ There is **one** Public Entry Point, not two ingress classes:
 | Controller | Envoy Gateway, namespace `envoy-gateway-system` |
 | Gateway | `tosak`, namespace `gateway`, class `tosak` |
 | Listeners | HTTP :80 (redirects to HTTPS) and HTTPS :443 |
-| Certificate | one wildcard, `*.tosak.net` + the apex, DNS-01 through Cloudflare |
+| Certificate | one wildcard, `*.tosak.net` + the apex, DNS-01 through Cloudflare; a Client's domain has its own, on listeners of its own |
 | Load balancer | Hetzner `tosak-lb`, private `10.0.4.2`, PROXY protocol on |
 
 **An application adds an `HTTPRoute`, not an `Ingress`.** The route lives beside the
