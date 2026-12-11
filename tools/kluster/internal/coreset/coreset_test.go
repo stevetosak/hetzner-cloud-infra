@@ -97,6 +97,20 @@ func TestListsAreRead(t *testing.T) {
 	}
 }
 
+// The seed reads the synced revision with SeedFor too; a revision from
+// before the first Client has no clients ApplicationSet and must seed.
+func TestARevisionWithoutClientsSeeds(t *testing.T) {
+	m := repoFS(t)
+	delete(m, ClientsAppSetFile)
+	s, err := SeedFor(m, false)
+	if err != nil {
+		t.Fatalf("SeedFor without %s: %v", ClientsAppSetFile, err)
+	}
+	if len(s.Clients) != 0 {
+		t.Errorf("Clients = %v; want none", s.Clients)
+	}
+}
+
 // Each case breaks the repository in one place and names the refusal it
 // must cause, so a rule that stops firing fails here.
 func TestEachRuleFires(t *testing.T) {

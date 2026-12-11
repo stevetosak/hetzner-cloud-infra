@@ -1,6 +1,7 @@
 package coreset
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"path"
@@ -54,7 +55,12 @@ type Client struct {
 }
 
 // Clients returns the Clients the clients ApplicationSet lists, in order.
+// A tree without the ApplicationSet's file has no Clients: the seed reads
+// the synced revision too, and master before the first Client lacks it.
 func Clients(fsys fs.FS) ([]Client, error) {
+	if _, err := fs.Stat(fsys, ClientsAppSetFile); errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
 	o, err := find(fsys, ClientsAppSetFile, "ApplicationSet", clientsAppSet)
 	if err != nil {
 		return nil, err
