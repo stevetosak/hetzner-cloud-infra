@@ -6,6 +6,7 @@ _Generated from `history.jsonl` on this branch by `deployments/render-catalog.mj
 
 | App | Version | Commit | Env | Deployed (UTC) |
 | --- | --- | --- | --- | --- |
+| core-media-backup | unknown | - | dev | 2026-12-12T16:56:06Z |
 | core-nodes | unknown | - | dev | 2026-11-19T19:47:14Z |
 | mail-stalwart | unknown | - | dev | 2026-11-15T10:52:43Z |
 | tosak-net-site | site-v0.0.0+7282838 | [7282838](https://github.com/stevetosak/tosak-net/commit/7282838cf24e30e19d5a297971dbfc1bb56b0d6d) | dev | 2026-11-14T13:44:06Z |
@@ -31,6 +32,7 @@ _Generated from `history.jsonl` on this branch by `deployments/render-catalog.mj
 
 | App | Version | Commit | Env | Deployed (UTC) |
 | --- | --- | --- | --- | --- |
+| core-media-backup | unknown | - | dev | 2026-12-12T16:56:06Z |
 | core-nodes | unknown | - | dev | 2026-11-19T19:47:14Z |
 | mail-stalwart | unknown | - | dev | 2026-11-15T10:52:43Z |
 | tosak-net-site | site-v0.0.0+7282838 | [7282838](https://github.com/stevetosak/tosak-net/commit/7282838cf24e30e19d5a297971dbfc1bb56b0d6d) | dev | 2026-11-14T13:44:06Z |
@@ -50,6 +52,5 @@ _Generated from `history.jsonl` on this branch by `deployments/render-catalog.mj
 | authos-duster | duster-v0.0.0+a8d580f | [a8d580f](https://github.com/stevetosak/authos/commit/a8d580fc30e315004afa15ad19fcdb26715d3784) | dev | 2026-10-23T11:15:47Z |
 | authos-api | authos-api-v0.0.0+a8d580f | [a8d580f](https://github.com/stevetosak/authos/commit/a8d580fc30e315004afa15ad19fcdb26715d3784) | dev | 2026-10-23T11:12:44Z |
 | authos-ui | authos-ui-v0.0.0+a8d580f | [a8d580f](https://github.com/stevetosak/authos/commit/a8d580fc30e315004afa15ad19fcdb26715d3784) | dev | 2026-10-23T10:59:33Z |
-| authos-demo | authos-demo-v0.0.0+a8d580f | [a8d580f](https://github.com/stevetosak/authos/commit/a8d580fc30e315004afa15ad19fcdb26715d3784) | dev | 2026-10-23T10:56:24Z |
 
 </details>
