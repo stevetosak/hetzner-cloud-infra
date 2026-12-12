@@ -119,10 +119,9 @@ const (
 )
 
 // joinStages join a machine of any provisioner to the cluster, on the
-// machine. A machine that joined before skips the join, and when the
-// dead-node controller deleted its Node, NodeRegistered restarts its kubelet,
-// which never registers again while it runs (ADR 0016, Amendment
-// 2026-11-24). cp is nil in Plan Mode.
+// machine. A machine that joined before skips the join, and when its Node was
+// deleted, NodeRegistered restarts its kubelet, which never registers again
+// while it runs (ADR 0016, Amendment 2026-11-24). cp is nil in Plan Mode.
 func joinStages(cp stage.Exec, endpoint, node string) []stage.Stage {
 	return []stage.Stage{
 		stages.Join{ControlPlane: cp, Endpoint: endpoint},

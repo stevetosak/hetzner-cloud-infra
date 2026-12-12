@@ -107,9 +107,9 @@ func TestCheckNewWorker(t *testing.T) {
 	}
 }
 
-// Every provisioner joins through joinStages, so a machine whose Node the
-// dead-node controller deleted comes back through node add: the join is
-// skipped, and NodeRegistered restarts the kubelet and waits for the Node.
+// Every provisioner joins through joinStages, so a machine whose Node was
+// deleted comes back through node add: the join is skipped, and NodeRegistered
+// restarts the kubelet and waits for the Node.
 func TestJoinStagesBringBackADeletedNode(t *testing.T) {
 	got := joinStages(nil, "k8s-api.tosak.net:6443", "k8swk3")
 	if len(got) != 2 {

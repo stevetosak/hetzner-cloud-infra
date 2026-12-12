@@ -1,7 +1,8 @@
-# node-controller: removes a dead Worker (ADR 0016, Amendment 2026-11-24).
-# After 20 minutes not Ready a Worker gets the out-of-service taint and is
-# deleted, unless a guard holds it: an attached volume its provider does not
-# report off, half or more of the Workers down, or the pause annotation
+# node-controller: takes a dead Worker out of service and back in (ADR 0016,
+# Amendments 2026-11-24 and 2026-12-12). After 20 minutes not Ready a Worker
+# gets the out-of-service taint, and loses it once it is Ready again, unless a
+# guard holds it: an attached volume its provider does not report off, half or
+# more of the Workers down, or the pause annotation
 #
 #   kubectl annotate node <name> tosak.net/dead-node-remover.pause-until=2026-11-25T18:00:00Z
 #
@@ -11,9 +12,9 @@
 #
 # What it may do, and why:
 #   nodes                  get/list/watch to read them; update to add and
-#                          remove the out-of-service taint; delete to remove
+#                          remove the out-of-service taint. No delete: a
+#                          deleted Node does not come back by itself
 #   volumeattachments      get/list/watch: the volume guard
-#   pods                   list: a tainted Node's pods, before its delete
 #   events                 create/patch: the steps on each Node. Node Events
 #                          land in `default`, which the core AppProject does
 #                          not reach, so this is cluster-wide.
@@ -30,13 +31,10 @@ metadata:
 rules:
   - apiGroups: ['']
     resources: [nodes]
-    verbs: [get, list, watch, update, delete]
+    verbs: [get, list, watch, update]
   - apiGroups: [storage.k8s.io]
     resources: [volumeattachments]
     verbs: [get, list, watch]
-  - apiGroups: ['']
-    resources: [pods]
-    verbs: [list]
   - apiGroups: ['']
     resources: [events]
     verbs: [create, patch]

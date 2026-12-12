@@ -33,7 +33,10 @@
 #
 #   requested on the workers                 (Running and Pending pods, and
 #                                             Pending pods not yet on a node)
-#   / allocatable of the workers
+#   / allocatable of the workers that are Ready
+#
+# A worker out of service keeps its Node (ADR 0016, Amendment 2026-12-12), so
+# its memory is left out here; it holds no pod until it is Ready again.
 #
 # It replaced WorkersLoseNPlusOne on 2026-11-07, when the operator dropped
 # N+1 as a requirement: a drain of k8swk2 showed that the requests fit on two
@@ -144,6 +147,7 @@ spec:
               /
               sum(
                 max by (node) (kube_node_status_allocatable{resource="memory"})
+                  and on (node) (kube_node_status_condition{condition="Ready", status="true"} == 1)
                   unless on (node) kube_node_role{role="control-plane"}
               )
             ) > 0.8

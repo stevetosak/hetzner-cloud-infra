@@ -89,7 +89,7 @@ a delete that would break the floor is refused.
 - Several VMs on the self-hosted machine fail together when it loses power or
   its link. The dead-node controller acts only while more than half of the
   Workers are Ready, so a site that holds half of them stops it, which fails
-  safe but leaves the VMs' Nodes in place
+  safe but leaves the VMs' pods bound to them
   ([ADR 0016, Amendment 2026-11-24](../adr/0016-every-provider-is-a-set-of-capabilities-and-workers-of-any-provider-join-as-equals.md#amendments)).
   A label for a VM's host, a count per site that never covers the Control
   Plane's own site, and the hypervisor's report of a VM that is off as a power

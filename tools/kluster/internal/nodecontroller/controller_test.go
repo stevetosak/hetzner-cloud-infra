@@ -13,14 +13,12 @@ import (
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	corev1 "k8s.io/api/core/v1"
 	storagev1 "k8s.io/api/storage/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes/fake"
 	corelisters "k8s.io/client-go/listers/core/v1"
 	storagelisters "k8s.io/client-go/listers/storage/v1"
-	k8stesting "k8s.io/client-go/testing"
 	"k8s.io/client-go/tools/cache"
 	"k8s.io/client-go/tools/record"
 
@@ -48,14 +46,9 @@ func node(name string, ready bool, since time.Duration, opts ...opt) *corev1.Nod
 	return n
 }
 
-func taint(key string, added time.Duration) opt {
+func taint(key string) opt {
 	return func(n *corev1.Node) {
-		t := corev1.Taint{Key: key, Effect: corev1.TaintEffectNoExecute}
-		if added >= 0 {
-			at := metav1.NewTime(now.Add(-added))
-			t.TimeAdded = &at
-		}
-		n.Spec.Taints = append(n.Spec.Taints, t)
+		n.Spec.Taints = append(n.Spec.Taints, corev1.Taint{Key: key, Effect: corev1.TaintEffectNoExecute})
 	}
 }
 
@@ -75,10 +68,6 @@ func va(name, nodeName string) *storagev1.VolumeAttachment {
 	}
 }
 
-func pod(name, nodeName string) *corev1.Pod {
-	return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "monitoring"}, Spec: corev1.PodSpec{NodeName: nodeName}}
-}
-
 type rig struct {
 	c       *Controller
 	client  *fake.Clientset
@@ -89,7 +78,7 @@ type rig struct {
 
 // newRig puts the objects in the fake API and the same Nodes and
 // VolumeAttachments in the listers' caches.
-func newRig(t *testing.T, nodes []*corev1.Node, vas []*storagev1.VolumeAttachment, pods ...*corev1.Pod) *rig {
+func newRig(t *testing.T, nodes []*corev1.Node, vas []*storagev1.VolumeAttachment) *rig {
 	t.Helper()
 	var objs []runtime.Object
 	nodeIdx := cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{})
@@ -106,14 +95,11 @@ func newRig(t *testing.T, nodes []*corev1.Node, vas []*storagev1.VolumeAttachmen
 			t.Fatal(err)
 		}
 	}
-	for _, p := range pods {
-		objs = append(objs, p)
-	}
 	client := fake.NewClientset(objs...)
 	events := record.NewFakeRecorder(20)
 	m := NewMetrics()
 	c := New(client, corelisters.NewNodeLister(nodeIdx), storagelisters.NewVolumeAttachmentLister(vaIdx),
-		events, m, deadnode.Defaults, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		events, m, deadnode.DefaultAfter, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	c.now = func() time.Time { return now }
 	return &rig{c: c, client: client, events: events, metrics: m, nodeIdx: nodeIdx}
 }
@@ -132,12 +118,6 @@ func (r *rig) get(t *testing.T, name string) *corev1.Node {
 		t.Fatalf("get %s: %v", name, err)
 	}
 	return n
-}
-
-func (r *rig) gone(t *testing.T, name string) bool {
-	t.Helper()
-	_, err := r.client.CoreV1().Nodes().Get(context.Background(), name, metav1.GetOptions{})
-	return apierrors.IsNotFound(err)
 }
 
 func (r *rig) drainEvents() []string {
@@ -172,51 +152,34 @@ func TestPassTaintsADeadWorkerWithNoVolume(t *testing.T) {
 	if v := testutil.ToFloat64(r.metrics.actions.WithLabelValues("taint", "ts1", "no-volume")); v != 1 {
 		t.Errorf("actions_total{taint,ts1,no-volume} = %v, want 1", v)
 	}
-	if r.gone(t, "ts1") {
-		t.Error("the Node was deleted in the same pass as its taint")
-	}
 	if !r.c.LastPass().Equal(now) || testutil.ToFloat64(r.metrics.lastPass) != float64(now.Unix()) {
 		t.Errorf("last pass = %v, want %v", r.c.LastPass(), now)
 	}
 }
 
-func TestPassDeletesATaintedWorkerOnceItsPodsAreGone(t *testing.T) {
-	r := newRig(t, append(healthy(), node("ts1", false, 27*time.Minute, taint(deadnode.OutOfServiceTaint, time.Minute))), nil)
-	var selector string
-	r.client.PrependReactor("list", "pods", func(a k8stesting.Action) (bool, runtime.Object, error) {
-		selector = a.(k8stesting.ListAction).GetListRestrictions().Fields.String()
-		return false, nil, nil
-	})
+// A Worker out of service keeps its Node, with the labels no kubelet can set,
+// however long it is gone; only the metric tells of it.
+func TestPassKeepsTheNodeOfAWorkerOutOfService(t *testing.T) {
+	const profile = "tosak.net.node-restriction.kubernetes.io/site"
+	n := node("ts1", false, 5*24*time.Hour, taint(deadnode.OutOfServiceTaint))
+	n.Labels = map[string]string{profile: "ts1"}
+	r := newRig(t, append(healthy(), n), nil)
+	r.pass(t)
 	r.pass(t)
 
-	if selector != "spec.nodeName=ts1" {
-		t.Errorf("pods were listed with the field selector %q, want spec.nodeName=ts1", selector)
+	if got := r.get(t, "ts1"); got.Labels[profile] != "ts1" || !hasTaint(got, deadnode.OutOfServiceTaint) {
+		t.Errorf("ts1 has the labels %v and the taints %v, want both as they were", got.Labels, got.Spec.Taints)
 	}
-	if !r.gone(t, "ts1") {
-		t.Fatal("the drained Node was not deleted")
-	}
-	ev := r.drainEvents()
-	if len(ev) != 1 || !strings.HasPrefix(ev[0], "Warning "+EventRemoved) || !strings.Contains(ev[0], "kluster node add ts1") {
-		t.Errorf("events = %q, want one %s that names kluster node add ts1", ev, EventRemoved)
-	}
-	if v := testutil.ToFloat64(r.metrics.removed.WithLabelValues("ts1", "no-volume")); v != float64(now.Unix()) {
-		t.Errorf("removed_timestamp_seconds{ts1} = %v, want %v", v, now.Unix())
-	}
-	for _, del := range r.client.Actions() {
-		if d, ok := del.(k8stesting.DeleteAction); ok && d.GetResource().Resource == "nodes" {
-			if p := d.GetDeleteOptions().Preconditions; p == nil || p.UID == nil || *p.UID != "uid-ts1" {
-				t.Errorf("delete preconditions = %+v, want the UID uid-ts1", p)
-			}
+	for _, a := range r.client.Actions() {
+		if a.GetVerb() != "get" {
+			t.Errorf("the controller did %s %s, want no write", a.GetVerb(), a.GetResource().Resource)
 		}
 	}
-}
-
-func TestPassWaitsForTheDrain(t *testing.T) {
-	r := newRig(t, append(healthy(), node("ts1", false, 27*time.Minute, taint(deadnode.OutOfServiceTaint, time.Minute))), nil,
-		pod("grafana-0", "ts1"))
-	r.pass(t)
-	if r.gone(t, "ts1") {
-		t.Error("the Node was deleted while a pod was still bound to it within the drain wait")
+	if ev := r.drainEvents(); len(ev) != 0 {
+		t.Errorf("events = %q, want none", ev)
+	}
+	if v := testutil.ToFloat64(r.metrics.outOfService.WithLabelValues("ts1")); v != 1 {
+		t.Errorf("out_of_service{ts1} = %v, want 1", v)
 	}
 }
 
@@ -238,7 +201,7 @@ func TestPassHoldsAWorkerWithAVolume(t *testing.T) {
 }
 
 func TestPassTaintsAWorkerWithAVolumeOnceItsProviderReportsItOff(t *testing.T) {
-	r := newRig(t, append(healthy()[:3], node("k8swk3", false, time.Hour, taint(deadnode.ShutdownTaint, -1))),
+	r := newRig(t, append(healthy()[:3], node("k8swk3", false, time.Hour, taint(deadnode.ShutdownTaint))),
 		[]*storagev1.VolumeAttachment{va("csi-1", "k8swk3")})
 	r.pass(t)
 	if !hasTaint(r.get(t, "k8swk3"), deadnode.OutOfServiceTaint) {
@@ -273,12 +236,18 @@ func TestPassClearsAHoldThatEnded(t *testing.T) {
 }
 
 func TestPassUntaintsAWorkerThatIsReadyAgain(t *testing.T) {
-	n := node("ts1", true, time.Minute, taint("other", -1), taint(deadnode.OutOfServiceTaint, 3*time.Minute))
+	n := node("ts1", true, time.Minute, taint("other"), taint(deadnode.OutOfServiceTaint))
 	r := newRig(t, append(healthy(), n), nil)
 	r.pass(t)
 	got := r.get(t, "ts1").Spec.Taints
 	if len(got) != 1 || got[0].Key != "other" {
 		t.Errorf("taints = %v, want only the other taint left", got)
+	}
+	if ev := r.drainEvents(); len(ev) != 1 || !strings.HasPrefix(ev[0], "Normal "+EventUntaint) {
+		t.Errorf("events = %q, want one %s", ev, EventUntaint)
+	}
+	if n := testutil.CollectAndCount(r.metrics.outOfService); n != 0 {
+		t.Errorf("out_of_service has %d series for a Ready Worker, want 0", n)
 	}
 }
 
@@ -314,7 +283,7 @@ func TestPassRechecksTheNodeBeforeItActs(t *testing.T) {
 		}
 	})
 	t.Run("replaced in the API", func(t *testing.T) {
-		r := newRig(t, append(healthy(), node("ts1", false, time.Hour, taint(deadnode.OutOfServiceTaint, 10*time.Minute))), nil)
+		r := newRig(t, append(healthy(), node("ts1", false, time.Hour)), nil)
 		fresh := node("ts1", false, time.Hour)
 		fresh.UID = "uid-new"
 		if err := r.client.CoreV1().Nodes().Delete(context.Background(), "ts1", metav1.DeleteOptions{}); err != nil {
@@ -324,8 +293,8 @@ func TestPassRechecksTheNodeBeforeItActs(t *testing.T) {
 			t.Fatal(err)
 		}
 		r.pass(t)
-		if r.gone(t, "ts1") {
-			t.Error("a new Node of the same name was deleted")
+		if hasTaint(r.get(t, "ts1"), deadnode.OutOfServiceTaint) {
+			t.Error("a new Node of the same name was tainted")
 		}
 	})
 	t.Run("gone from the API", func(t *testing.T) {
@@ -338,11 +307,11 @@ func TestPassRechecksTheNodeBeforeItActs(t *testing.T) {
 }
 
 func TestRead(t *testing.T) {
-	n := node("ts1", false, 30*time.Minute, taint(deadnode.ShutdownTaint, -1), taint(deadnode.OutOfServiceTaint, 2*time.Minute))
+	n := node("ts1", false, 30*time.Minute, taint(deadnode.ShutdownTaint), taint(deadnode.OutOfServiceTaint))
 	n.Annotations = map[string]string{deadnode.PauseAnnotation: "2026-11-25T00:00:00Z"}
 	got := Read(n, 2)
 	want := deadnode.Node{Name: "ts1", Since: now.Add(-30 * time.Minute), ProviderOff: true,
-		Tainted: now.Add(-2 * time.Minute), Pause: "2026-11-25T00:00:00Z", Volumes: 2}
+		OutOfService: true, Pause: "2026-11-25T00:00:00Z", Volumes: 2}
 	if got != want {
 		t.Errorf("Read = %+v\nwant %+v", got, want)
 	}
@@ -351,12 +320,6 @@ func TestRead(t *testing.T) {
 	bare := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "new", CreationTimestamp: metav1.NewTime(now.Add(-time.Hour))}}
 	if d := Read(bare, 0); d.Ready || !d.Since.Equal(now.Add(-time.Hour)) {
 		t.Errorf("Read of a Node with no conditions = %+v, want not Ready since its creation", d)
-	}
-
-	// A taint added by hand with no time: the drain counts from Since.
-	manual := node("m", false, 40*time.Minute, taint(deadnode.OutOfServiceTaint, -1))
-	if d := Read(manual, 0); !d.Tainted.Equal(now.Add(-40 * time.Minute)) {
-		t.Errorf("Tainted of a taint with no time = %v, want %v", d.Tainted, now.Add(-40*time.Minute))
 	}
 }
 

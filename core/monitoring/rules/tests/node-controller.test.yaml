@@ -5,25 +5,29 @@ rule_files: [node-controller.rules.yaml]
 evaluation_interval: 1m
 
 tests:
-  # ts1 is deleted at 20 m: the gauge appears with the time of the delete.
-  # The notice fires at once and clears 15 minutes later.
+  # ts1 goes out of service at 20 m. The controller restarts at 60 m: a new
+  # pod's series follows 3 minutes later, and the alert stays on across the gap.
+  # ts1 is Ready again at 100 m, and the alert clears 5 minutes later.
   - interval: 1m
     input_series:
-      - {series: 'node_controller_removed_timestamp_seconds{job="monitoring/node-controller",namespace="nodes",node="ts1",reason="no-volume"}', values: '_x20 1200x40'}
+      - {series: 'node_controller_out_of_service{job="monitoring/node-controller",namespace="nodes",node="ts1",pod="node-controller-a"}', values: '_x20 1x39 stale'}
+      - {series: 'node_controller_out_of_service{job="monitoring/node-controller",namespace="nodes",node="ts1",pod="node-controller-b"}', values: '_x63 1x36 stale'}
     alert_rule_test:
-      - {eval_time: 15m, alertname: NodeRemoved}
+      - {eval_time: 19m, alertname: NodeOutOfService}
       - eval_time: 22m
-        alertname: NodeRemoved
-        exp_alerts:
-          - exp_labels: {severity: info, job: monitoring/node-controller, namespace: nodes, node: ts1, reason: no-volume}
+        alertname: NodeOutOfService
+        exp_alerts: &out
+          - exp_labels: {severity: warning, namespace: nodes, node: ts1}
             exp_annotations:
-              summary: "node-controller removed the Node ts1 (no-volume)."
+              summary: "ts1 is out of service: not Ready for 20 minutes or more."
               description: >-
-                ts1 was not Ready for 20 minutes; its pods were
-                force-deleted and its Node deleted. Bring the machine back with
-                `kluster node add ts1` from tools/kluster. The steps:
-                kubectl get events -n default --field-selector involvedObject.name=ts1.
-      - {eval_time: 36m, alertname: NodeRemoved}
+                Its pods were force-deleted and start on the other Workers. Check
+                the machine's power and network link; it comes back by itself once
+                it is Ready. If it is gone for good:
+                `kluster node remove ts1 --unreachable` from tools/kluster.
+      - {eval_time: 62m, alertname: NodeOutOfService, exp_alerts: *out}
+      - {eval_time: 99m, alertname: NodeOutOfService, exp_alerts: *out}
+      - {eval_time: 107m, alertname: NodeOutOfService}
 
   # A guard holds k8swk3 from 0 m; it alerts after a minute. ts1 is paused,
   # which is the operator's own choice and never alerts.
@@ -62,7 +66,7 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning}
             exp_annotations: &down
-              summary: "node-controller has made no pass for 5 minutes: a dead Worker is not removed."
+              summary: "node-controller has made no pass for 5 minutes: a dead Worker keeps its pods."
               description: >-
                 kubectl -n nodes get pods -l app=node-controller, and its log. A pass
                 fails when the API refuses a call: the log names it.
