@@ -2,9 +2,9 @@
 # back in (ADR 0016, Amendments 2026-11-24 and 2026-12-12;
 # core/nodes/README.md).
 #
-#   NodeOutOfService     a Worker is out of service: it stays on, repeated by
-#                        the Alertmanager route, until the Worker is Ready
-#                        again, and its resolved message says so
+#   NodeOutOfService     a Worker is out of service: critical, so the
+#                        Alertmanager route repeats it every 4 hours until the
+#                        Worker is Ready again, and its resolved message says so
 #   NodeRemovalHeld      a Worker due to go out of service that a guard holds;
 #                        a pause is the operator's own choice and does not alert
 #   NodeControllerDown   no pass for 5 minutes, or no scrape at all
@@ -28,7 +28,7 @@ spec:
           expr: max by (namespace, node) (node_controller_out_of_service) == 1
           keep_firing_for: 5m
           labels:
-            severity: warning
+            severity: critical
           annotations:
             summary: "{{ $labels.node }} is out of service: not Ready for 20 minutes or more."
             description: >-

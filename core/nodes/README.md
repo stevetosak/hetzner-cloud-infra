@@ -73,8 +73,8 @@ every 30 s: Nodes and VolumeAttachments from the cache
 - **A machine gone for good** stays listed as NotReady until
   `kluster node remove <name> --unreachable`. A Node deleted by hand while its
   machine runs comes back only with `kluster node add <name>`.
-- **What it tells**: `NodeOutOfService` (stays on, repeats every 12 hours, and
-  resolves when the Worker is back), `NodeRemovalHeld` and `NodeControllerDown`
+- **What it tells**: `NodeOutOfService` (critical: stays on, repeats every 4
+  hours, and resolves when the Worker is back), `NodeRemovalHeld` and `NodeControllerDown`
   in the Alert Chat (`core/monitoring/rules/node-controller.yaml`), and Events on
   the Node: `kubectl get events -n default --field-selector involvedObject.kind=Node`.
 - **The image** is `ghcr.io/stevetosak/kluster-node-controller`, built and

@@ -670,3 +670,9 @@ hours, and sends a resolved message when the Worker is back. The k3d test
 freezes a real k3s agent, whose kubelet then loses the API server while it
 keeps running, and passes when the same Node is Ready again with its labels and
 without the taint.
+
+**2026-12-12 — `NodeOutOfService` is critical.** As a warning it looked like
+every other message in the Alert Chat and came back only every 12 hours. A
+Worker out of service takes its share of the cluster's memory with it and, if
+it does not come back by itself, waits for a person, so the alert is now
+`critical`. Critical alerts repeat every 4 hours until they are solved.

@@ -17,7 +17,7 @@ tests:
       - eval_time: 22m
         alertname: NodeOutOfService
         exp_alerts: &out
-          - exp_labels: {severity: warning, namespace: nodes, node: ts1}
+          - exp_labels: {severity: critical, namespace: nodes, node: ts1}
             exp_annotations:
               summary: "ts1 is out of service: not Ready for 20 minutes or more."
               description: >-

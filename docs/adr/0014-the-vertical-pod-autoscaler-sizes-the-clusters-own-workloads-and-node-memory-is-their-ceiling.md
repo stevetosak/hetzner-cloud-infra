@@ -79,7 +79,8 @@ not the Deployment, and the admission webhook gives a recreated pod the
 recommended value as it starts.
 
 People are told rather than asked. Each resize is a notification, grouped by
-namespace over 5 minutes (pod, container, old and new value). An Infeasible
+namespace over 5 minutes (pod, container, old and new value); since the
+Amendment of 2026-12-12 it is only a record in Grafana. An Infeasible
 resize, a pod left Pending and an OOM kill each alert at once. The node gets
 its own alerts: available memory under 15 % for 5 minutes (warning) and under
 8 % or MemoryPressure (critical), requests above 90 % of a node's allocatable
@@ -147,3 +148,17 @@ lowered or a worker bought by the operator, never a raise held back. The
 choice is worth revisiting if the updater recreates pods often (in-place
 resizes failing), if the drift alert stays open for weeks, or once client
 namespaces are to be resized too.
+
+## Amendments
+
+**2026-12-12 — a resize no longer goes to the Alert Chat.** The decision made
+each resize a notification, because VPA was new and nobody knew yet how often
+it would act. It works, and the notices became most of the chat: 28 of the 38
+alerts sent there in the three days to 2026-12-12 were `VPAResized` (counted
+in Prometheus). None of them asked for anything, and a chat where most
+messages need no action is one where the message that does gets missed.
+
+`VPAResized` stays an `info` alert and goes where every other `info` alert
+goes: Grafana, not Telegram. Its own Alertmanager route is gone. What needs a
+person still arrives: `VPAResizeFailed`, a pod left Pending, an OOM kill and
+the node memory alerts.

@@ -82,3 +82,30 @@ tests:
               description: >-
                 Its renewal time passed and it was not renewed. When the
                 wildcard expires, every public host fails TLS at the origin.
+
+  # A new Certificate: both times are 0 until the first issue, at 7 h here.
+  # Neither time alert fires on the 0; CertificateNotReady tells of the issue
+  # that takes too long. After the issue the times are real and all is quiet.
+  - interval: 5m
+    input_series:
+      - {series: 'certmanager_certificate_renewal_timestamp_seconds{namespace="gateway",name="new-host"}', values: '0x83 2592000x36'}
+      - {series: 'certmanager_certificate_expiration_timestamp_seconds{namespace="gateway",name="new-host"}', values: '0x83 5184000x36'}
+      - {series: 'certmanager_certificate_ready_status{namespace="gateway",name="new-host",condition="True"}', values: '0x83 1x36'}
+      - {series: 'certmanager_certificate_ready_status{namespace="gateway",name="new-host",condition="False"}', values: '1x83 0x36'}
+    alert_rule_test:
+      - {eval_time: 5m, alertname: CertificateRenewalOverdue}
+      - {eval_time: 5m, alertname: CertificateExpiresSoon}
+      - {eval_time: 390m, alertname: CertificateRenewalOverdue}
+      - {eval_time: 390m, alertname: CertificateExpiresSoon}
+      - eval_time: 390m
+        alertname: CertificateNotReady
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: gateway, name: new-host, condition: "False"}
+            exp_annotations:
+              summary: The certificate gateway/new-host is not Ready.
+              description: >-
+                The Certificate's Ready condition is False. Read
+                its events (kubectl describe certificate -n gateway new-host).
+      - {eval_time: 8h, alertname: CertificateRenewalOverdue}
+      - {eval_time: 8h, alertname: CertificateExpiresSoon}
+      - {eval_time: 8h, alertname: CertificateNotReady}
