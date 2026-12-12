@@ -44,6 +44,7 @@ spec:
           - {dir: gateway, path: core/gateway, namespace: envoy-gateway-system}
           - {dir: metrics-server, path: core/metrics-server, namespace: metrics-server}
           - {dir: limit-ranges, path: core/limit-ranges, namespace: authos}
+          - {dir: media-backup, path: core/media-backup, namespace: media-backup}
           - {dir: monitoring, path: core/monitoring, namespace: monitoring}
           - {dir: nodes, path: core/nodes, namespace: nodes}
           - {dir: pg-drill, path: core/pg-drill, namespace: pg-drill}

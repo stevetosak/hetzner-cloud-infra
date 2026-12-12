@@ -1,0 +1,13 @@
+# The client media buckets the CronJob `media-copy` copies, one per line:
+#
+#   <R2 bucket> <Scaleway bucket> <deletes allowed in one run>
+#
+# A new client is one more line, after the steps of
+# docs/runbook/back-up-a-client-media-bucket.md.
+#
+# The last number is the guard against a source that lists too little by
+# mistake: a run that would delete more from the copy stops there and fails.
+# At three stored sizes of each image, 200 is about 65 images removed in one
+# day. After a larger clean-up that was meant, raise it, and lower it again
+# when a run has passed.
+alarmimk-media tosak-alarmimk-media 200

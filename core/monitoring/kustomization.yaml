@@ -33,6 +33,8 @@ resources:
   # node-controller, which takes a dead Worker out of service (ADR 0016).
   - monitors/node-controller.yaml
   - rules/node-controller.yaml
+  # The daily copy of the clients' media buckets (core/media-backup).
+  - rules/media-backup.yaml
 
 # The dashboards, one ConfigMap each: home.json is our own, the others are the
 # pinned upstream ones (dashboards/fetch.sh).

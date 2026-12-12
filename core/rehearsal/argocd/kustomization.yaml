@@ -16,6 +16,8 @@
 #                              Amendment 2026-12-11).
 #   core ApplicationSet        the rehearsal list: limit-ranges out (it
 #                              writes only into application namespaces),
+#                              media-backup out (it reads the Clients' live
+#                              buckets and writes their one copy),
 #                              cert-manager, argocd, cnpg, monitoring,
 #                              nodes, pg-drill and reloader pointed at their
 #                              rehearsal cuts; and branch

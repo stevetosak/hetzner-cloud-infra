@@ -1,0 +1,60 @@
+# Unit tests of rules/media-backup.yaml. Run by core/monitoring/check-rules.sh,
+# which writes the rule files next to this one as <metadata.name>.rules.yaml.
+# time() in a test is the evaluation time in seconds from 0.
+rule_files: [media-backup.rules.yaml]
+evaluation_interval: 5m
+
+tests:
+  # A success at 0 h and the next one at 24 h: never late. Then no more: the
+  # alert fires 30 h after the last success, at 54 h, plus 5 minutes.
+  - interval: 5m
+    input_series:
+      - {series: 'kube_cronjob_created{job="kube-state-metrics",namespace="media-backup",cronjob="media-copy",instance="a"}', values: '0x900'}
+      - {series: 'kube_cronjob_status_last_successful_time{job="kube-state-metrics",namespace="media-backup",cronjob="media-copy",instance="a"}', values: '0x287 86400x612'}
+    alert_rule_test:
+      - {eval_time: 29h, alertname: ClientMediaCopyLate}
+      - {eval_time: 53h, alertname: ClientMediaCopyLate}
+      - eval_time: 54h15m
+        alertname: ClientMediaCopyLate
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: media-backup, cronjob: media-copy}
+            exp_annotations:
+              summary: "The clients' media buckets were not copied for 1d 6h 15m 0s."
+              description: >-
+                No run of media-backup/media-copy has succeeded
+                for more than 30 hours, so a file uploaded since then exists only in
+                Cloudflare R2. The last run's log names the bucket and the error:
+                kubectl -n media-backup get jobs, then kubectl -n
+                media-backup logs job/<name>. The steps after that:
+                docs/runbook/back-up-a-client-media-bucket.md.
+
+  # A CronJob that never succeeded: its age counts. A late copy that then
+  # succeeds at 40 h clears the alert.
+  - interval: 5m
+    input_series:
+      - {series: 'kube_cronjob_created{job="kube-state-metrics",namespace="media-backup",cronjob="media-copy",instance="a"}', values: '0x600'}
+      - {series: 'kube_cronjob_status_last_successful_time{job="kube-state-metrics",namespace="media-backup",cronjob="media-copy",instance="a"}', values: '_x480 144000x120'}
+    alert_rule_test:
+      - {eval_time: 29h, alertname: ClientMediaCopyLate}
+      - eval_time: 31h
+        alertname: ClientMediaCopyLate
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: media-backup, cronjob: media-copy}
+            exp_annotations:
+              summary: "The clients' media buckets were not copied for 1d 7h 0m 0s."
+              description: >-
+                No run of media-backup/media-copy has succeeded
+                for more than 30 hours, so a file uploaded since then exists only in
+                Cloudflare R2. The last run's log names the bucket and the error:
+                kubectl -n media-backup get jobs, then kubectl -n
+                media-backup logs job/<name>. The steps after that:
+                docs/runbook/back-up-a-client-media-bucket.md.
+      - {eval_time: 41h, alertname: ClientMediaCopyLate}
+
+  # Another namespace's CronJob (the monthly Restore Drill) is not ours, and a
+  # cluster without the CronJob (a rehearsal) has no alert.
+  - interval: 5m
+    input_series:
+      - {series: 'kube_cronjob_status_last_successful_time{job="kube-state-metrics",namespace="pg-drill",cronjob="restore-drill",instance="a"}', values: '0x600'}
+    alert_rule_test:
+      - {eval_time: 45h, alertname: ClientMediaCopyLate}

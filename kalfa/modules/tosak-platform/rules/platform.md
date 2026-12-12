@@ -13,6 +13,7 @@ Every project of this workspace that deploys runs on one personal Kubernetes clu
 | cert-manager | `cert-manager` | — | ClusterIssuer `letsencrypt-prod`, DNS-01 through Cloudflare |
 | Storage | — | — | StorageClass `hcloud-volumes` (default). Longhorn was removed |
 | Restore drill | `pg-drill` | — | Monthly CronJob: restores the PostgreSQL backups from R2 into a throw-away Cluster and asserts |
+| Client media copy | `media-backup` | — | Daily CronJob: copies each client's R2 media bucket into a versioned Scaleway bucket |
 | Argo CD | `argocd` | — | `argocd.tosak.net`, auto-sync. Two ApplicationSets (`projects`, `core`) generate every Application; never write one by hand |
 
 There is no private ingress class: a VPN-only host gets built again when something needs one.

@@ -2,7 +2,7 @@
 title: "Client media backup: each client bucket has an off-account copy"
 description: "Why a client's R2 media bucket needs a copy outside Cloudflare, why a daily copy into a versioned Scaleway bucket was chosen, and the steps that build and prove it."
 type: plan
-status: proposed
+status: active
 topics: [backups, storage]
 ---
 
@@ -36,10 +36,33 @@ at €0.000022 per GB; read as per hour, that is about €0.016 per GB-month, so
 the shop's estimate of 5 GB costs about €0.08 a month, plus €0.01 per GB of
 egress on a restore. Both figures are assumed until an invoice confirms them.
 
-The work waits because the bucket is still empty: the shop writes to it only
-once its Secret exists, in the alarmi-mk Plan's go-live part. The copy has to
-run before the owner's first real upload. The job is built for any client
-bucket, so the next client's bucket is one more entry, not another job.
+The copy has to run before the owner's first real upload. The job is built
+for any client bucket, so the next client's bucket is one more entry, not
+another job.
+
+## The decisions
+
+The operator decided the open points on 2026-12-12.
+
+- **The tool and its place:** one rclone CronJob in the cluster, with a list
+  of client buckets and a key that can only read R2. A schedule in GitHub
+  Actions was rejected: its logs are public, and the keys would need a second
+  home.
+- **Old versions are kept for 90 days.** Thirty days, as for the mail, only
+  just cover the 30 days a client's database can be restored to, and a file
+  has to outlive the row that names it.
+- **One Scaleway Project for all client media,** with a bucket policy that
+  refuses the copy's key the delete of old versions
+  ([ADR 0012](../adr/0012-mail-is-self-hosted-on-stalwart-and-sent-through-amazon-ses.md#amendments),
+  2026-12-12). Each next client then needs fewer steps by hand.
+- **Staging buckets are not copied;** they hold development and CI files only.
+- **A failed or late copy is a Prometheus alert:** the chart's `KubeJobFailed`
+  for a failed run, and a rule of its own when no run has succeeded for 30
+  hours. A check from outside, like the restore drill's, would need a marker
+  object and a Scaleway key in GitHub, and a dead cluster already reports
+  itself.
+- **No rehearsal cluster.** The source key cannot write and the target is a
+  new, empty bucket, so the proof runs on live with a test object.
 
 ## Steps
 
@@ -48,19 +71,18 @@ bucket; a test object deleted from `alarmimk-media` on live is restored from its
 old version in the copy; a failed or late copy raises an alert; and a
 Procedure page adds the next client bucket to the job.
 
-- [ ] Decide in a grill: the copy tool and where it runs, the time old
-      versions are kept (the mail bucket keeps 30 days), one Scaleway Project
-      per client bucket or one for all client media, whether staging buckets
-      are copied too, and how a failed or late copy is reported (an alert on
-      the Job, or a freshness check from outside like the restore drill's
-      watcher).
-- [ ] The operator creates the Scaleway Project, the versioned bucket with its
-      expiry rule for old versions, a key that can read, write and delete
-      objects in that bucket only, and an R2 token with Object Read on
+- [x] Decide the copy tool and where it runs, the time old versions are kept,
+      one Scaleway Project or one for each client, whether staging buckets are
+      copied, and how a failed or late copy is reported. Decided 2026-12-12,
+      above.
+- [ ] The operator creates the Scaleway Project `client-media`, the versioned
+      bucket `tosak-alarmimk-media` with its 90-day expiry of old versions and
+      its bucket policy, a key for it, and an R2 token with Object Read on
       `alarmimk-media` only; each value goes to Bitwarden and its entry to the
       Secret Catalog.
-- [ ] The copy job in `core/`, sized by ADR 0013 and proven in the rehearsal
-      project before live.
-- [ ] Live: the first copy, then the restore proof with a deleted test object.
-- [ ] The alert on a failed or late copy.
-- [ ] A Procedure page: add a client bucket to the copy.
+- [ ] The copy job in `core/media-backup`, with its tests.
+- [ ] Live: the first copy, then the restore proof with a deleted test object,
+      and the proof that the copy's key cannot delete an old version.
+- [ ] The alert on a failed or late copy, seen once in Alertmanager.
+- [ ] A Procedure page:
+      [Back up a client media bucket](../runbook/back-up-a-client-media-bucket.md).

@@ -1,5 +1,6 @@
-# Runs the node:test suites of the workflow scripts, the tag-bump action and the
-# deploy catalog, and the unittest suites of the mail DNS check, the drill's
+# Runs the node:test suites of the workflow scripts, the tag-bump action, the
+# deploy catalog and the client media copy (with docker: its rclone is the
+# CronJob's image), and the unittest suites of the mail DNS check, the drill's
 # mail read-back and the VPA compare. Advisory: the only required check on
 # `master` is deploy-scope.
 name: Scripts test
@@ -16,6 +17,7 @@ on:
       - 'core/pg-drill/drill/*.py'
       - 'core/monitoring/*.py'
       - 'core/nodes/mesh-catalog/**'
+      - 'core/media-backup/**'
       - 'scripts/**'
 
 permissions:
@@ -37,7 +39,7 @@ jobs:
         with:
           go-version-file: tools/kluster/go.mod
           cache: false
-      - run: node --test '.github/**/*.test.mjs' 'deployments/*.test.mjs' 'core/nodes/mesh-catalog/*.test.mjs' 'scripts/*.test.mjs'
+      - run: node --test '.github/**/*.test.mjs' 'deployments/*.test.mjs' 'core/nodes/mesh-catalog/*.test.mjs' 'core/media-backup/copy/*.test.mjs' 'scripts/*.test.mjs'
 
   python:
     runs-on: ubuntu-24.04

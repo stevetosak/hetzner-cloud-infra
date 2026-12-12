@@ -168,6 +168,7 @@ spec:
     - {server: https://kubernetes.default.svc, namespace: cnpg-system}
     - {server: https://kubernetes.default.svc, namespace: envoy-gateway-system}
     - {server: https://kubernetes.default.svc, namespace: gateway}
+    - {server: https://kubernetes.default.svc, namespace: media-backup}
     - {server: https://kubernetes.default.svc, namespace: metrics-server}
     - {server: https://kubernetes.default.svc, namespace: monitoring}
     - {server: https://kubernetes.default.svc, namespace: nodes}

@@ -1,0 +1,33 @@
+apiVersion: v1
+kind: Secret
+metadata:
+    name: scw-client-media
+    namespace: media-backup
+type: Opaque
+data:
+    ACCESS_KEY_ID: ENC[AES256_GCM,data:elLHsxm1Nj1pGz6qeVl7FPhFr5dyH53S6XUduA==,iv:JmjwDtxtyXuBU0DlDHHYCsMZCtkjn37llYK9+DYG60E=,tag:MBxuYUkoWQknyKBroYaUqQ==,type:str]
+    SECRET_ACCESS_KEY: ENC[AES256_GCM,data:ajPwQ3PSqHocUmAhyjVzSCUZ6Vvg+QLwM41szb+3K8HDybz+xvqC3fY1t1S3ekBy,iv:WWX7r07ClxrMWxpmcCg9Zc3ZFmwf+cluT600ii5LycM=,tag:nZ6xxOOSrnt84aXPhvDtkQ==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSA1NXEvdjlVd01VT3Q0STV4
+            VTYzMUNwNVpiYUxEU0NVMWJjVmdoQ3ZnR3prCjVDUWE0S1lNNElNUTV5bnZNdVJT
+            UEtmTmxrUkFZbk5iaElXMHB3d0Vsd2MKLS0tIG9UdVVudy85SGZ0OHRHU3ZTd0kx
+            N2ZNWnhDY0VlbkwwSmhXYTlNSUY5OTAKKanuHmAq9HYQbbuQKgyf0LfbEOrlVdwi
+            tyjD6JLL6Ith6cEAs7hAmGuFcdY7fuppqJOmXopdI5wxrHZeZzEH6w==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age1djev7m4tq9z9lgrd8r3unhlzgzfkx3j6vz6dltu4rumqnnu7fq5q0aqtnd
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBITW5ncnFqSGlGVWFxUHFr
+            RTBUU2IwSmVXWFIzbE5uam5NdmtCc0lIUTJVCnQxUDVNNmpiTytPek1UbENlZEp4
+            V29id0NBaXliMEZydERrU0N1QzNjaGsKLS0tIGp1VjFGa3AxdSttRjlhV3FJc2dB
+            cTRXRzBKQ0VDT0tIaWRrZHc0ZjFSdkkKiGhco7N1ywB2w3sEwlbePCBzpIegA0Mo
+            6RJGBK/kxwTRPP23RCAFceSekfdK0T7qNXCfEz3RANebOS91zOdXCw==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age167896gaqg05ht7eaa78z2jhk4p9gxnyfep8ft3f8cvu8wh3dd3hscv3n8j
+    encrypted_regex: ^(data|stringData)$
+    lastmodified: "2026-12-12T16:39:45Z"
+    mac: ENC[AES256_GCM,data:HUVPWQILkTD0FwhUYzu5Pd2wStrFOGysxRAIWgNJhtOZRz/YJcfL9y7smH2BF6gqK0+W2au3SUAAty4pvas+kHlEF3jj6ySJRj+BZLGwCDSQvE9oB7NVJ2G+2leswHIwGYoty9Mbqejy4j/NAY3G0fYD5ggGlT4AEa+x2xSOGYw=,iv:keXeUzLTyK5uJXm8QAg1eFhw8Ke3B7HIiNbDOqw7nbE=,tag:jw/JTGBxkJcKPtkan67+CA==,type:str]
+    version: 3.13.3
