@@ -2,6 +2,10 @@
 # of the custom ones (core/monitoring/check-rules.sh). It replaces the
 # prometheus-operator admission webhook, which is off (ADR 0011): without it a
 # rule that does not parse reaches the cluster.
+#
+# Then the way from a rule to the Alert Chat: the Alertmanager config, its
+# routes and the message template (core/monitoring/alertmanager_test.py). A
+# fault there loses alerts without a sign.
 name: Rules check
 
 on:
@@ -30,3 +34,5 @@ jobs:
         run: python3 -c 'import yaml' || sudo apt-get install -y python3-yaml
       - name: promtool check rules, promtool test rules
         run: ./core/monitoring/check-rules.sh
+      - name: The Alertmanager config, its routes and the message template
+        run: python3 -I core/monitoring/alertmanager_test.py

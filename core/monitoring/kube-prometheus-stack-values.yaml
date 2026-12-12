@@ -178,9 +178,6 @@ alertmanager:
       resolve_timeout: 5m
     # The chart's defaults: a critical alert silences the warning and info
     # alerts of the same name and namespace; InfoInhibitor silences info.
-    # VPAResized (ADR 0014) is info but goes to the Alert Chat, so
-    # InfoInhibitor leaves it alone: it fires in every namespace that has no
-    # warning, which would hold back each notice.
     inhibit_rules:
       - source_matchers: ['severity = critical']
         target_matchers: ['severity =~ warning|info']
@@ -189,7 +186,7 @@ alertmanager:
         target_matchers: ['severity = info']
         equal: [namespace, alertname]
       - source_matchers: ['alertname = InfoInhibitor']
-        target_matchers: ['severity = info', 'alertname != VPAResized']
+        target_matchers: ['severity = info']
         equal: [namespace]
       - target_matchers: ['alertname = InfoInhibitor']
     route:
@@ -212,16 +209,15 @@ alertmanager:
           repeat_interval: 1m
         - receiver: 'null'
           matchers: ['alertname = "InfoInhibitor"']
-        # A VPA resize is info, yet the operator sees each one (ADR 0014):
-        # grouped by namespace, collected for 5 minutes, never a resolved
-        # message. It sits above the info route, which would drop it.
-        - receiver: telegram-notice
-          matchers: ['alertname = "VPAResized"']
-          group_wait: 5m
-          group_interval: 5m
-        # info stays in Grafana (ADR 0011).
+        # info stays in Grafana (ADR 0011), a VPA resize too (ADR 0014,
+        # Amendment 2026-12-12).
         - receiver: 'null'
           matchers: ['severity = "info"']
+        # A critical alert has a message of its own, apart from the warnings
+        # of its namespace, and comes back every 4 hours until it is solved.
+        - receiver: telegram
+          matchers: ['severity = "critical"']
+          repeat_interval: 4h
     receivers:
       - name: 'null'
       - name: telegram
@@ -229,17 +225,92 @@ alertmanager:
           - bot_token_file: /etc/alertmanager/secrets/alertmanager-receivers/telegram-bot-token
             chat_id_file: /etc/alertmanager/secrets/alertmanager-receivers/telegram-chat-id
             send_resolved: true
-      - name: telegram-notice
-        telegram_configs:
-          - bot_token_file: /etc/alertmanager/secrets/alertmanager-receivers/telegram-bot-token
-            chat_id_file: /etc/alertmanager/secrets/alertmanager-receivers/telegram-chat-id
-            send_resolved: false
+            parse_mode: HTML
+            message: '{{ template "alert-chat.message" . }}'
       - name: healthchecks
         webhook_configs:
           - url_file: /etc/alertmanager/secrets/alertmanager-receivers/watchdog-ping-url
             send_resolved: false
     templates:
       - '/etc/alertmanager/config/*.tmpl'
+
+  # The message of the Alert Chat: the severity and the state, what is wrong,
+  # what to do. The chart puts this file beside the config, in the same Secret.
+  # 🔴 A message that Telegram refuses is a lost alert, so the template keeps
+  # two promises, which alertmanager_test.py tests:
+  #
+  #   Escaped       every text of an alert goes through `html` before it joins
+  #                 $message; `safeHtml` at the end lets only our own <b> pass.
+  #   Size          Telegram takes 4096 characters, and Alertmanager replaces
+  #                 a longer HTML message with an error text. $message grows
+  #                 only while it stays below $limit; an alert that does not
+  #                 fit loses its description, then counts in the last line.
+  #                 `len` counts bytes, never fewer than the characters.
+  #
+  # The description is there when it tells something new. The summary of a
+  # custom rule names the object, so a solved alert needs no description, and
+  # a second alert of the same name does not repeat it. The summary of a chart
+  # rule ("Pod is crash looping.") names nothing, so its description always
+  # follows; `runbook_url`, which only the chart sets, tells the two apart.
+  templateFiles:
+    alert-chat.tmpl: |
+      {{ define "alert-chat.message" -}}
+      {{- $limit := 4000 -}}
+      {{- $message := "" -}}
+      {{- $explained := list -}}
+      {{- $hidden := list -}}
+      {{- range $section := list
+            (dict "alerts" .Alerts.Firing   "severity" "critical" "title" "🔴 <b>CRITICAL</b> (firing)")
+            (dict "alerts" .Alerts.Firing   "severity" "warning"  "title" "🟠 <b>WARNING</b> (firing)")
+            (dict "alerts" .Alerts.Firing   "severity" "other"    "title" "⚪ <b>UNKNOWN SEVERITY</b> (firing)")
+            (dict "alerts" .Alerts.Resolved "severity" "critical" "title" "✅ <b>SOLVED</b> (critical)")
+            (dict "alerts" .Alerts.Resolved "severity" "warning"  "title" "✅ <b>SOLVED</b> (warning)")
+            (dict "alerts" .Alerts.Resolved "severity" "other"    "title" "✅ <b>SOLVED</b> (unknown severity)") -}}
+        {{- $titled := false -}}
+        {{- range $alert := $section.alerts -}}
+          {{- $name := or $alert.Labels.alertname "An alert with no name" -}}
+          {{- $severity := or $alert.Labels.severity "other" -}}
+          {{- if not (match "^(critical|warning)$" $severity) -}}{{- $severity = "other" -}}{{- end -}}
+          {{- if eq $severity $section.severity -}}
+
+            {{- $explain := true -}}
+            {{- if and $alert.Annotations.summary (not $alert.Annotations.runbook_url) -}}
+              {{- if eq $alert.Status "resolved" -}}{{- $explain = false -}}{{- end -}}
+              {{- range $explained -}}{{- if eq . $name -}}{{- $explain = false -}}{{- end -}}{{- end -}}
+            {{- end -}}
+
+            {{- $summary := or $alert.Annotations.summary $name -}}
+            {{- $short := printf "<b>%s</b>" (html (printf "%.300s" $summary)) -}}
+            {{- $full := $short -}}
+            {{- if and $explain $alert.Annotations.description -}}
+              {{- $full = printf "%s\n%s\n" $short (html (printf "%.900s" $alert.Annotations.description)) -}}
+            {{- end -}}
+
+            {{- $gap := "\n" -}}
+            {{- if not $titled -}}{{- $gap = printf "\n\n%s\n" $section.title -}}
+            {{- else if ne $full $short -}}{{- $gap = "\n\n" -}}{{- end -}}
+
+            {{- $withFull := printf "%s%s%s" $message $gap $full -}}
+            {{- $withShort := printf "%s%s%s" $message $gap $short -}}
+            {{- if le (len $withFull) $limit -}}
+              {{- $message = $withFull -}}
+              {{- $titled = true -}}
+              {{- $explained = append $explained $name -}}
+            {{- else if le (len $withShort) $limit -}}
+              {{- $message = $withShort -}}
+              {{- $titled = true -}}
+            {{- else -}}
+              {{- $hidden = append $hidden $name -}}
+            {{- end -}}
+
+          {{- end -}}
+        {{- end -}}
+      {{- end -}}
+      {{- if $hidden -}}
+        {{- $message = printf "%s\n\n… and %d more: grafana.tosak.net" $message (len $hidden) -}}
+      {{- end -}}
+      {{- reReplaceAll "\n{3,}" "\n\n" $message | trimSpace | safeHtml -}}
+      {{- end }}
 
   alertmanagerSpec:
     secrets:

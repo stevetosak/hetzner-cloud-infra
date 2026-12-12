@@ -8,6 +8,10 @@
 # always has less than 7 days left, so the expiry alert also needs an overdue
 # renewal.
 #
+# cert-manager exports 0 as both times until the first issue of a Certificate,
+# so each rule reads only times above 0: without the filter a new Certificate
+# looks expired since 1970. A first issue that fails is CertificateNotReady.
+#
 # Metrics from the ServiceMonitor monitors/cert-manager.yaml. Unit tests:
 # rules/tests/certificates.test.yaml, run by core/monitoring/check-rules.sh.
 apiVersion: monitoring.coreos.com/v1
@@ -21,7 +25,7 @@ spec:
       rules:
         - alert: CertificateRenewalOverdue
           expr: |
-            time() - certmanager_certificate_renewal_timestamp_seconds > 6 * 3600
+            time() - (certmanager_certificate_renewal_timestamp_seconds > 0) > 6 * 3600
           labels:
             severity: warning
           annotations:
@@ -34,9 +38,9 @@ spec:
 
         - alert: CertificateExpiresSoon
           expr: |
-            certmanager_certificate_expiration_timestamp_seconds - time() < 7 * 86400
+            (certmanager_certificate_expiration_timestamp_seconds > 0) - time() < 7 * 86400
               and on (namespace, name)
-            time() - certmanager_certificate_renewal_timestamp_seconds > 3600
+            time() - (certmanager_certificate_renewal_timestamp_seconds > 0) > 3600
           labels:
             severity: critical
           annotations:

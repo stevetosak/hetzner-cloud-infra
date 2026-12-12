@@ -13,9 +13,8 @@
 # keeps the existing series from looking new after Prometheus loses its data
 # (an emptyDir, ADR 0011) or when the scrape is new.
 #
-#   VPAResized            a notification, one per VPA, grouped by namespace
-#                         over 5 minutes (Alertmanager route in
-#                         kube-prometheus-stack-values.yaml)
+#   VPAResized            a record, one per VPA: info, so it stays in Grafana
+#                         and reaches no chat (ADR 0014, Amendment 2026-12-12)
 #   VPAResizeFailed       an in-place resize was refused or failed (Infeasible:
 #                         the node has no room), or an eviction failed
 #   PodUnschedulable      a pod no node can take

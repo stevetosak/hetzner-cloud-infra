@@ -26,11 +26,22 @@ server-side). It refuses a render that holds a helm hook or a random value.
   `rules/tests/`: WAL archiving, CNPG health and volume fill, certificates,
   mail, container memory against its request and limit, autoscaling.
   `./core/monitoring/check-rules.sh` parses every rule and runs the tests.
+- **Alerts.** Alertmanager groups them by namespace and sends `critical` and
+  `warning` to the Alert Chat, with a message when they are solved. A critical
+  alert has a message of its own and repeats every 4 hours, every other one
+  every 12. `info` stays in Grafana. An alert with no severity goes to the
+  chat, as a rule fault. The message comes from the template
+  `alert-chat.message` in the values file: severity and state, what is wrong,
+  what to do. So a rule's `summary` names the object and the fault, and its
+  `description` says what to do; a solved alert, or a second one of the same
+  name in a message, shows only the summary. Telegram refuses a message that
+  is too long or not escaped, and a refused message is a lost alert, so
+  `python3 -I core/monitoring/alertmanager_test.py` (CI `rules-check.yml`)
+  runs `amtool` on the rendered config, its routes and its messages.
 - **Autoscaling.** `monitors/vpa.yaml` scrapes the VPA updater;
-  `rules/autoscaling.yaml` sends each resize to the Alert Chat as a notice
-  (its own Alertmanager route, grouped by namespace over 5 minutes, no
-  resolved message), warns on a resize that failed, and pages on node memory
-  running short, MemoryPressure, an eviction or a pod no node can take
+  `rules/autoscaling.yaml` records each resize as an `info` alert, warns on a
+  resize that failed, and pages on node memory running short, MemoryPressure,
+  an eviction or a pod no node can take
   ([ADR 0014](../../docs/adr/0014-the-vertical-pod-autoscaler-sizes-the-clusters-own-workloads-and-node-memory-is-their-ceiling.md)).
   No metric holds a workload template's request, so the drift of a
   recommendation from its Git value has no alert:
