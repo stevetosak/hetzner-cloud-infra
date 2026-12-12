@@ -53,7 +53,7 @@
       "id": 1,
       "type": "stat",
       "title": "Nodes down",
-      "description": "Nodes that are not Ready, plus Nodes that node-controller removed in the last 7 days and that did not come back. A removed Node is not in the table below: see 'Removed nodes'.",
+      "description": "Nodes that are not Ready. After 20 minutes node-controller takes such a Worker out of service and its pods start elsewhere: see 'Workers out of service'.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -71,7 +71,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(1 - max by (node) (kube_node_status_condition{condition=\"Ready\", status=\"true\"}))\n  +\n(count((time() - max by (node, reason) (node_controller_removed_timestamp_seconds{node!=\"node-controller-probe\"}) < 7 * 86400) unless on (node) kube_node_info) or vector(0))",
+          "expr": "sum(1 - max by (node) (kube_node_status_condition{condition=\"Ready\", status=\"true\"}))",
           "legendFormat": "__auto",
           "instant": true,
           "range": false
@@ -1864,8 +1864,8 @@
     {
       "id": 15,
       "type": "table",
-      "title": "Removed nodes",
-      "description": "Nodes that node-controller removed in the last 30 days, after 20 minutes without a sign of life, and that did not come back.",
+      "title": "Workers out of service",
+      "description": "Workers that node-controller took out of service after 20 minutes without a sign of life, or wants to and may not yet (held, with the reason). Each comes back by itself once it is Ready.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1883,7 +1883,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "1000 * (max by (node, reason) (node_controller_removed_timestamp_seconds{node!=\"node-controller-probe\"}) > time() - 30 * 86400) unless on (node) kube_node_info",
+          "expr": "label_replace(\n  max by (node) (node_controller_out_of_service) == 1,\n  \"state\", \"Out of service\", \"\", \"\"\n)\nor\nlabel_replace(\n  max by (node, reason) (node_controller_held) == 1,\n  \"state\", \"Held: $1\", \"reason\", \"(.+)\"\n)",
           "legendFormat": "__auto",
           "instant": true,
           "range": false,
@@ -1892,7 +1892,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "noValue": "No Node was removed",
+          "noValue": "Every Worker is in service",
           "custom": {
             "align": "left",
             "cellOptions": {
@@ -1913,20 +1913,7 @@
             ]
           }
         },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Removed"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "dateTimeFromNow"
-              }
-            ]
-          }
-        ]
+        "overrides": []
       },
       "options": {
         "showHeader": true,
@@ -1943,15 +1930,16 @@
           "options": {
             "excludeByName": {
               "Time": true,
+              "Value": true,
               "reason": true
             },
             "indexByName": {
               "node": 0,
-              "Value": 1
+              "state": 1
             },
             "renameByName": {
               "node": "Node",
-              "Value": "Removed"
+              "state": "State"
             }
           }
         }
