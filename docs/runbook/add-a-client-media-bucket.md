@@ -119,5 +119,6 @@ client's zone and is refused a purge on `tosak.net` (`10000 Authentication
 error`), a DNS read (`10000`) and a settings read (`9109`) on its own zone.
 Both alarmi purge tokens passed this on 2026-12-11.
 
-The bucket has no backup of its own: R2 keeps no old versions. The copy is
-the [client media backup Plan](../plans/client-media-backup-each-client-bucket-has-an-off-account-copy.md).
+The bucket has no backup of its own: R2 keeps no old versions. A live bucket
+therefore joins the daily copy before its owner uploads the first real file:
+[Back up a client media bucket](./back-up-a-client-media-bucket.md).
