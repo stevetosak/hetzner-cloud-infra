@@ -14,8 +14,8 @@ resources:
 # A reviewed PR changes it by hand; tag-bump never does.
 images:
   - name: ghcr.io/stevetosak/kluster-node-controller
-    newTag: alpha-4b5ae6cf95ad7070ac42ed85a6a52a36f258079f
-    digest: sha256:dd1e5d9a9dbc1c7db15b862df457f2ab02ac01aea2134f301b347dd45e957fd0
+    newTag: alpha-bcac030c5bf464f35bb454a9d3638b56232931da
+    digest: sha256:ef17b0ad21f30dfc95ccf61f9087fed9b2e8d54dda082bc8ddb58c318e582660
 # send.sh stays a real file, tested as such (mesh-catalog/send.test.mjs). The
 # name gets a content hash, so a changed script rolls into the CronJob.
 configMapGenerator:
