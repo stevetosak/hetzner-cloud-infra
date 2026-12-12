@@ -39,11 +39,27 @@ server-side). It refuses a render that holds a helm hook or a random value.
 - **Monitors.** `monitors/` scrapes what the chart does not know: the
   PostgreSQL instances, cert-manager, ArgoCD (a PodMonitor, so core/argocd
   needs no metrics Services) and Envoy Gateway (controller and proxies).
-- **Dashboards.** Only from git. `dashboards/fetch.sh` downloads the pinned
-  ArgoCD, cert-manager, CNPG and Envoy Gateway dashboards and checks each
-  sha256; the kustomization turns each JSON into a ConfigMap the sidecar loads.
+- **Dashboards.** Only from git; the kustomization turns each JSON into a
+  ConfigMap the sidecar loads. `dashboards/home.json` is our own: the first
+  page after the login, with the state tiles, one row per Node, the machine
+  info, the volumes and the public hosts. A Node's name there opens
+  `dashboards/node-detail.json`. That one and the ArgoCD, cert-manager, CNPG
+  and Envoy Gateway dashboards are pinned upstream files: `dashboards/fetch.sh`
+  downloads them and checks each sha256.
+  The annotation `grafana_folder` names a dashboard's folder: Platform, Nodes,
+  Monitoring, and Kubernetes for the rest of the chart's own.
   A dashboard made in the UI is lost on restart unless its JSON is exported
-  into `dashboards/` and listed in the kustomization.
+  into `dashboards/` and listed in the kustomization. Prune is off, so a
+  dashboard removed from git stays until its ConfigMap is deleted by hand.
+- **The home tiles.** Each counts faults, so 0 is good and shows as text ("All
+  up"). "No data" is not good: it means the metric itself is gone. A Node that
+  node-controller removed vanishes from every per-Node metric, so the tile
+  "Nodes down" counts it for 7 more days and "Removed nodes" lists it for 30,
+  both only until node-controller restarts. The line colour of each Node is
+  fixed by name in the four graphs; a new Node gets its own there.
+- **Node names.** The node-exporter monitor sets `instance` and `node` to the
+  Node's name, not its address, so its dashboards and alerts name the Node and
+  its metrics join those of kube-state-metrics and the kubelet on `node`.
 - **Probes.** blackbox-exporter asks every public host from inside the
   cluster, out through Cloudflare and back. `probes/public-hosts.yaml` holds
   one Probe per expected status (a module in `blackbox-exporter-values.yaml`;
