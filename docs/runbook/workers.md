@@ -519,6 +519,7 @@ Probe says done:
 | the machine | **mesh-join-check**, **mesh-key** | Joins the mesh as in [Join the mesh](#join-the-mesh) |
 | every joined machine | **wireguard-mesh** | Brings each `wg-mesh` to the config with the new peer |
 | the machine | **join**, **node-registered** | Joins over the jump; restarts the kubelet when the Node is gone |
+| the machine | **pod-bridge** | Deletes a `cni0` that holds the pod subnet of an earlier Node |
 | Control Plane | **node-ready**, **node-profile** | Waits for the Node, then writes the profile labels and the taint |
 | the machine | **site-firewall** | Closes the machine to everything but the mesh |
 
@@ -584,6 +585,14 @@ A Node that was deleted, with `kubectl delete node` for example, comes back with
 the same command and no flags: the kubelet of a running machine never registers
 again, so **node-registered** restarts it, and **node-profile** writes the admin
 labels again.
+
+The new Node can get another pod subnet. Flannel follows it, but the bridge
+`cni0` keeps the old address, and the bridge plugin then refuses every pod that
+needs an address of its own (`"cni0" already has an IP address different from
+…`) while the Node shows Ready. **pod-bridge** compares the two, waits until
+Flannel has written the new subnet to `/run/flannel/subnet.env`, and deletes the
+bridge; the plugin makes it again for the next pod. A reboot does the same.
+`kluster node add <name>` also repairs a Node that is already in this state.
 
 **manual-node-settings** takes two things away from the machine's installer, so
 that they no longer depend on the site:

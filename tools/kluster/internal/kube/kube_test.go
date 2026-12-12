@@ -57,12 +57,12 @@ func TestRunUsesTheAdminKubeconfigAndQuotes(t *testing.T) {
 }
 
 func TestParseNodesReadsProviderIDAndTheCloudTaint(t *testing.T) {
-	nodes, err := ParseNodes([]byte(`{"items":[{"metadata":{"name":"k8swk4"},"spec":{"providerID":"hcloud://42",
+	nodes, err := ParseNodes([]byte(`{"items":[{"metadata":{"name":"k8swk4"},"spec":{"providerID":"hcloud://42","podCIDR":"10.244.7.0/24",
 		"taints":[{"key":"node.cloudprovider.kubernetes.io/uninitialized","effect":"NoSchedule"}]}}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if nodes[0].ProviderID != "hcloud://42" || !nodes[0].Uninitialized {
+	if nodes[0].ProviderID != "hcloud://42" || nodes[0].PodCIDR != "10.244.7.0/24" || !nodes[0].Uninitialized {
 		t.Fatalf("got %+v", nodes[0])
 	}
 }

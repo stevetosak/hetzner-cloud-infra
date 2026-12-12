@@ -112,20 +112,23 @@ var nodeAddCmd = &cobra.Command{
 const nodeReadyTimeout = 5 * time.Minute
 
 // How long a build waits for a deleted Node to register again after its
-// kubelet restarts, and how often it looks.
+// kubelet restarts, and then for Flannel to follow it, and how often it looks.
 const (
 	registerTimeout = 2 * time.Minute
+	flannelTimeout  = 3 * time.Minute
 	nodePoll        = 5 * time.Second
 )
 
 // joinStages join a machine of any provisioner to the cluster, on the
 // machine. A machine that joined before skips the join, and when its Node was
 // deleted, NodeRegistered restarts its kubelet, which never registers again
-// while it runs (ADR 0016, Amendment 2026-11-24). cp is nil in Plan Mode.
+// while it runs (ADR 0016, Amendment 2026-11-24), and PodBridge clears the
+// bridge of the Node before. cp is nil in Plan Mode.
 func joinStages(cp stage.Exec, endpoint, node string) []stage.Stage {
 	return []stage.Stage{
 		stages.Join{ControlPlane: cp, Endpoint: endpoint},
 		stages.NodeRegistered{ControlPlane: cp, Node: node, Every: nodePoll, Timeout: registerTimeout},
+		stages.PodBridge{ControlPlane: cp, Node: node, Every: nodePoll, Timeout: flannelTimeout},
 	}
 }
 

@@ -109,11 +109,12 @@ func TestCheckNewWorker(t *testing.T) {
 
 // Every provisioner joins through joinStages, so a machine whose Node was
 // deleted comes back through node add: the join is skipped, and NodeRegistered
-// restarts the kubelet and waits for the Node.
+// restarts the kubelet and waits for the Node. PodBridge comes after it: only
+// the new Node says which pod subnet the bridge must hold.
 func TestJoinStagesBringBackADeletedNode(t *testing.T) {
 	got := joinStages(nil, "k8s-api.tosak.net:6443", "k8swk3")
-	if len(got) != 2 {
-		t.Fatalf("joinStages = %d stages, want the join and NodeRegistered", len(got))
+	if len(got) != 3 {
+		t.Fatalf("joinStages = %d stages, want the join, NodeRegistered and PodBridge", len(got))
 	}
 	if j, ok := got[0].(stages.Join); !ok || j.Endpoint != "k8s-api.tosak.net:6443" {
 		t.Errorf("stage 0 = %#v, want the Join to the endpoint", got[0])
@@ -121,5 +122,9 @@ func TestJoinStagesBringBackADeletedNode(t *testing.T) {
 	r, ok := got[1].(stages.NodeRegistered)
 	if !ok || r.Node != "k8swk3" || r.Timeout != registerTimeout || r.Every != nodePoll {
 		t.Errorf("stage 1 = %#v, want NodeRegistered for k8swk3", got[1])
+	}
+	b, ok := got[2].(stages.PodBridge)
+	if !ok || b.Node != "k8swk3" || b.Timeout != flannelTimeout || b.Every != nodePoll {
+		t.Errorf("stage 2 = %#v, want PodBridge for k8swk3", got[2])
 	}
 }

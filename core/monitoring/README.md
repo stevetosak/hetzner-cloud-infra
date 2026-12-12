@@ -52,11 +52,9 @@ server-side). It refuses a render that holds a helm hook or a random value.
   into `dashboards/` and listed in the kustomization. Prune is off, so a
   dashboard removed from git stays until its ConfigMap is deleted by hand.
 - **The home tiles.** Each counts faults, so 0 is good and shows as text ("All
-  up"). "No data" is not good: it means the metric itself is gone. A Node that
-  node-controller removed vanishes from every per-Node metric, so the tile
-  "Nodes down" counts it for 7 more days and "Removed nodes" lists it for 30,
-  both only until node-controller restarts. The line colour of each Node is
-  fixed by name in the four graphs; a new Node gets its own there.
+  up"). "No data" is not good: it means the metric itself is gone. The line
+  colour of each Node is fixed by name in the four graphs; a new Node gets its
+  own there.
 - **Node names.** The node-exporter monitor sets `instance` and `node` to the
   Node's name, not its address, so its dashboards and alerts name the Node and
   its metrics join those of kube-state-metrics and the kubelet on `node`.
