@@ -197,16 +197,18 @@ rotated. After that, kluster and the operator reach it only through the
 Control Plane, by an SSH jump over `wg-mesh`, and the machine's own firewall
 takes no new connection from anywhere but the mesh.
 
-A dead Worker is removed on any provider. After 20 minutes NotReady or
-Unknown, it gets the `node.kubernetes.io/out-of-service` taint, so its pods are
-force-deleted and StatefulSet pods such as the Argo CD application controller
-start elsewhere instead of waiting on a node that does not answer; then its
-Node object is deleted. A small Go controller in the cluster, `node-controller`,
-does this, so it acts when nobody runs kluster, and it never removes the
-Control Plane. Two guards hold it back: a Worker with an attached volume is
-removed only once its provider reports it off, and nothing is removed unless
-more than half of the Workers are Ready (Amendment 2026-11-24). A removed
-machine of any provider keeps its mesh peer and comes back through
+A dead Worker is taken out of service on any provider. After 20 minutes
+NotReady or Unknown, it gets the `node.kubernetes.io/out-of-service` taint, so
+its pods are force-deleted and StatefulSet pods such as the Argo CD application
+controller start elsewhere instead of waiting on a node that does not answer.
+Its Node object stays, and the taint comes off once the Worker is Ready again,
+so a machine whose power or link returns is back in service by itself
+(Amendment 2026-12-12). A small Go controller in the cluster, `node-controller`,
+does this, so it acts when nobody runs kluster, and it never touches the
+Control Plane. Two guards hold it back: a Worker with an attached volume goes
+out of service only once its provider reports it off, and nothing is done unless
+more than half of the Workers in service are Ready (Amendment 2026-11-24). A
+Node that was deleted, by hand for example, comes back through
 `kluster node add`, because a running kubelet does not register again after
 its Node is deleted: nothing resets its registration flag (kubernetes v1.37.0
 source). Growing and shrinking the cluster by itself, with a floor of three
@@ -630,3 +632,41 @@ values, so no copy can drift. A copy of the block in each chart's values was
 the alternative: it shows the placement where the chart is configured, but
 takes about eight copies under five charts' own keys. All three choices are
 the operator's of 2026-11-28.
+
+**2026-12-12 — a dead Worker keeps its Node and comes back by itself.**
+node-controller no longer deletes the Node of a dead Worker, and the text above
+is corrected to match. On 2026-12-07 at 15:28 UTC the self-hosted machine lost
+its network link. node-controller deleted the Node `ts1-wk1` at 15:54, as
+designed. The link returned on 2026-12-12 at 09:11, and the machine, which had
+run the whole time, stayed out of the cluster: its kubelet does not register
+again, and its profile labels were gone with the Node. The Amendment of
+2026-11-24 had accepted that a Worker comes back only through
+`kluster node add`. The operator ended that on 2026-12-12: the machine hosts
+workloads, and it must return without a command.
+
+The delete turned out to add nothing the taint does not already do. The taint
+alone makes Kubernetes force-delete the pods and detach the volumes, and
+node-controller already took it off a Worker that became Ready before its
+delete. Without the delete, that path is the only one, however long the outage.
+A Worker out of service does not count in the mass guard, so one long outage
+does not weaken the guard for the next fault, as a deleted Node did not count
+before. The alert on the Workers' memory cushion counts only Ready Workers for
+the same reason. The controller's ClusterRole loses the rights to delete Nodes
+and to list pods.
+
+An agent on the machine that restarts the kubelet once its Node is gone was the
+alternative. It would add a part to install and update on every machine, and
+the profile labels would still need a second writer, since no credential on a
+node may set them. A longer wait before the delete was the other one, and it
+only moves the limit. The cost of keeping the Node is that a machine gone for
+good stays listed as NotReady until the operator runs
+`kluster node remove <name> --unreachable`; a Hetzner server that no longer
+exists still loses its Node to the hcloud CCM.
+
+The notice changed with it. `NodeRemoved` was sent once and then nothing told
+of a missing Worker, so this outage lasted almost five days. `NodeOutOfService`
+is a warning that stays on until the Worker is Ready again, repeats every 12
+hours, and sends a resolved message when the Worker is back. The k3d test
+freezes a real k3s agent, whose kubelet then loses the API server while it
+keeps running, and passes when the same Node is Ready again with its labels and
+without the taint.

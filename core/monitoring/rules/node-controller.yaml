@@ -1,18 +1,18 @@
-# The alerts of node-controller, which removes a dead Worker (ADR 0016,
-# Amendment 2026-11-24; core/nodes/README.md).
+# The alerts of node-controller, which takes a dead Worker out of service and
+# back in (ADR 0016, Amendments 2026-11-24 and 2026-12-12;
+# core/nodes/README.md).
 #
-#   NodeRemoved          a notification for each Node it deleted (Alertmanager
-#                        route in kube-prometheus-stack-values.yaml)
-#   NodeRemovalHeld      a Worker due for removal that a guard holds; a pause
-#                        is the operator's own choice and does not alert
+#   NodeOutOfService     a Worker is out of service: it stays on, repeated by
+#                        the Alertmanager route, until the Worker is Ready
+#                        again, and its resolved message says so
+#   NodeRemovalHeld      a Worker due to go out of service that a guard holds;
+#                        a pause is the operator's own choice and does not alert
 #   NodeControllerDown   no pass for 5 minutes, or no scrape at all
 #
 # KubeNodeNotReady (the chart's, 15 minutes) comes first; these follow at 20.
 #
-# The notice reads a gauge holding the time of the delete, not the counter of
-# actions: a counter series appears already at 1, which increase() misses.
-# The gauge lives as long as the controller's pod; a restart of Prometheus in
-# the 15 minutes after a removal sends the notice again.
+# NodeOutOfService keeps firing for 5 minutes without its series, so a restart
+# of the controller does not send a resolved message for a Worker still gone.
 #
 # Unit tests: rules/tests/node-controller.test.yaml, run by check-rules.sh.
 apiVersion: monitoring.coreos.com/v1
@@ -24,17 +24,18 @@ spec:
   groups:
     - name: node-controller
       rules:
-        - alert: NodeRemoved
-          expr: time() - node_controller_removed_timestamp_seconds < 900
+        - alert: NodeOutOfService
+          expr: max by (namespace, node) (node_controller_out_of_service) == 1
+          keep_firing_for: 5m
           labels:
-            severity: info
+            severity: warning
           annotations:
-            summary: "node-controller removed the Node {{ $labels.node }} ({{ $labels.reason }})."
+            summary: "{{ $labels.node }} is out of service: not Ready for 20 minutes or more."
             description: >-
-              {{ $labels.node }} was not Ready for 20 minutes; its pods were
-              force-deleted and its Node deleted. Bring the machine back with
-              `kluster node add {{ $labels.node }}` from tools/kluster. The steps:
-              kubectl get events -n default --field-selector involvedObject.name={{ $labels.node }}.
+              Its pods were force-deleted and start on the other Workers. Check
+              the machine's power and network link; it comes back by itself once
+              it is Ready. If it is gone for good:
+              `kluster node remove {{ $labels.node }} --unreachable` from tools/kluster.
 
         - alert: NodeRemovalHeld
           expr: max by (namespace, node, reason) (node_controller_held{reason!="paused"}) == 1
@@ -61,7 +62,7 @@ spec:
           labels:
             severity: warning
           annotations:
-            summary: "node-controller has made no pass for 5 minutes: a dead Worker is not removed."
+            summary: "node-controller has made no pass for 5 minutes: a dead Worker keeps its pods."
             description: >-
               kubectl -n nodes get pods -l app=node-controller, and its log. A pass
               fails when the API refuses a call: the log names it.
