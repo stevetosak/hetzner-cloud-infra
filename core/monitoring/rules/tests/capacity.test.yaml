@@ -101,16 +101,23 @@ tests:
   # The cushion on three workers of 1000 MiB. Each runs 600 MiB of pods and a
   # 50 MiB DaemonSet pod: 1950 of 3000 MiB, 65 %. A finished Job pod and the
   # control plane's pods do not count. At 20 m a 600 MiB pod waits
-  # unscheduled: 2550 MiB, 85 %, and the warning fires an hour later.
+  # unscheduled: 2550 MiB, 85 %, and the warning fires an hour later. A fourth
+  # worker is not Ready: its 1000 MiB would make it 64 % and do not count.
   - interval: 1m
     input_series:
       - {series: 'kube_node_status_allocatable{node="k8s-cp",resource="memory"}', values: '1048576000x120'}
       - {series: 'kube_node_role{node="k8s-cp",role="control-plane"}', values: '1x120'}
+      - {series: 'kube_node_status_condition{node="k8s-cp",condition="Ready",status="true"}', values: '1x120'}
       - {series: 'kube_pod_container_resource_requests{namespace="kube-system",pod="etcd-k8s-cp",container="etcd",node="k8s-cp",resource="memory"}', values: '1048576000x120'}
       - {series: 'kube_pod_status_phase{namespace="kube-system",pod="etcd-k8s-cp",phase="Running"}', values: '1x120'}
       - {series: 'kube_node_status_allocatable{node="wk1",resource="memory"}', values: '1048576000x120'}
+      - {series: 'kube_node_status_condition{node="wk1",condition="Ready",status="true"}', values: '1x120'}
       - {series: 'kube_node_status_allocatable{node="wk2",resource="memory"}', values: '1048576000x120'}
+      - {series: 'kube_node_status_condition{node="wk2",condition="Ready",status="true"}', values: '1x120'}
       - {series: 'kube_node_status_allocatable{node="wk3",resource="memory"}', values: '1048576000x120'}
+      - {series: 'kube_node_status_condition{node="wk3",condition="Ready",status="true"}', values: '1x120'}
+      - {series: 'kube_node_status_allocatable{node="wk4",resource="memory"}', values: '1048576000x120'}
+      - {series: 'kube_node_status_condition{node="wk4",condition="Ready",status="true"}', values: '0x120'}
       - {series: 'kube_pod_container_resource_requests{namespace="doma",pod="app-1",container="app",node="wk1",resource="memory"}', values: '629145600x120'}
       - {series: 'kube_pod_container_resource_requests{namespace="doma",pod="app-2",container="app",node="wk2",resource="memory"}', values: '629145600x120'}
       - {series: 'kube_pod_container_resource_requests{namespace="doma",pod="app-3",container="app",node="wk3",resource="memory"}', values: '629145600x120'}
@@ -173,8 +180,11 @@ tests:
   - interval: 1m
     input_series:
       - {series: 'kube_node_status_allocatable{node="wk1",resource="memory"}', values: '1048576000x90'}
+      - {series: 'kube_node_status_condition{node="wk1",condition="Ready",status="true"}', values: '1x90'}
       - {series: 'kube_node_status_allocatable{node="wk2",resource="memory"}', values: '1048576000x90'}
+      - {series: 'kube_node_status_condition{node="wk2",condition="Ready",status="true"}', values: '1x90'}
       - {series: 'kube_node_status_allocatable{node="wk3",resource="memory"}', values: '1048576000x90'}
+      - {series: 'kube_node_status_condition{node="wk3",condition="Ready",status="true"}', values: '1x90'}
       - {series: 'kube_pod_container_resource_requests{namespace="doma",pod="app-1",container="app",node="wk1",resource="memory"}', values: '629145600x90'}
       - {series: 'kube_pod_container_resource_requests{namespace="doma",pod="app-2",container="app",node="wk2",resource="memory"}', values: '629145600x90'}
       - {series: 'kube_pod_container_resource_requests{namespace="doma",pod="app-3",container="app",node="wk3",resource="memory"}', values: '629145600x90'}

@@ -30,14 +30,16 @@ resources:
   # The VPA updater's counters and the resize and node alerts (ADR 0014).
   - monitors/vpa.yaml
   - rules/autoscaling.yaml
-  # node-controller, which removes a dead Worker (ADR 0016, Amendment 2026-11-24).
+  # node-controller, which takes a dead Worker out of service (ADR 0016).
   - monitors/node-controller.yaml
   - rules/node-controller.yaml
   # The daily copy of the clients' media buckets (core/media-backup).
   - rules/media-backup.yaml
 
-# The pinned upstream dashboards (dashboards/fetch.sh), one ConfigMap each.
-# Grafana's sidecar loads every ConfigMap with grafana_dashboard: "1".
+# The dashboards, one ConfigMap each: home.json is our own, the others are the
+# pinned upstream ones (dashboards/fetch.sh).
+# Grafana's sidecar loads every ConfigMap with grafana_dashboard: "1" into the
+# folder its annotation grafana_folder names; without one it is at the top level.
 # No name hash: the sidecar reads the content, and a hashed name would leave
 # the old ConfigMap behind (prune is off). The CNPG dashboard (250 KB) is near
 # the 256 KB limit of a client-side apply's annotation; core syncs server-side.
@@ -46,12 +48,44 @@ generatorOptions:
   labels:
     grafana_dashboard: "1"
 configMapGenerator:
-  - {name: dashboard-argocd, namespace: monitoring, files: [dashboards/argocd.json]}
-  - {name: dashboard-cert-manager, namespace: monitoring, files: [dashboards/cert-manager.json]}
-  - {name: dashboard-cnpg, namespace: monitoring, files: [dashboards/cnpg.json]}
-  - {name: dashboard-envoy-gateway-global, namespace: monitoring, files: [dashboards/envoy-gateway-global.json]}
-  - {name: dashboard-envoy-proxy-global, namespace: monitoring, files: [dashboards/envoy-proxy-global.json]}
-  - {name: dashboard-envoy-clusters, namespace: monitoring, files: [dashboards/envoy-clusters.json]}
+  # The top level: the home page (grafana.ini names its file) and the page its
+  # node table links to.
+  - {name: dashboard-home, namespace: monitoring, files: [dashboards/home.json]}
+  - {name: dashboard-node-detail, namespace: monitoring, files: [dashboards/node-detail.json]}
+  - name: dashboard-argocd
+    namespace: monitoring
+    files: [dashboards/argocd.json]
+    options: &platform {annotations: {grafana_folder: Platform}}
+  - {name: dashboard-cert-manager, namespace: monitoring, files: [dashboards/cert-manager.json], options: *platform}
+  - {name: dashboard-cnpg, namespace: monitoring, files: [dashboards/cnpg.json], options: *platform}
+  - {name: dashboard-envoy-gateway-global, namespace: monitoring, files: [dashboards/envoy-gateway-global.json], options: *platform}
+  - {name: dashboard-envoy-proxy-global, namespace: monitoring, files: [dashboards/envoy-proxy-global.json], options: *platform}
+  - {name: dashboard-envoy-clusters, namespace: monitoring, files: [dashboards/envoy-clusters.json], options: *platform}
+
+patches:
+  # The chart gives all its dashboards one folder, Kubernetes (the values file).
+  - target:
+      kind: ConfigMap
+      name: kps-(alertmanager-overview|grafana-overview|prometheus)
+    patch: |-
+      - op: replace
+        path: /metadata/annotations/grafana_folder
+        value: Monitoring
+  - target:
+      kind: ConfigMap
+      name: kps-(nodes|node-rsrc-use|node-cluster-rsrc-use)
+    patch: |-
+      - op: replace
+        path: /metadata/annotations/grafana_folder
+        value: Nodes
+  # One cluster: this dashboard adds nothing, and the chart has no switch for it.
+  - patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: kps-k8s-resources-multicluster
+        namespace: monitoring
 
 # Prefer a best-effort Node (ADR 0016, Amendment 2026-11-28); the Component
 # lists which workloads of this directory it moves.

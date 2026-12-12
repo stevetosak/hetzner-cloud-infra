@@ -69,9 +69,9 @@ func (c ManualCheck) Act(ctx context.Context, h *stage.Host) error {
 }
 
 // NodeRegistered brings back the Node of a joined machine after it was
-// deleted. A running kubelet never registers again, and a restart does
-// (kubernetes v1.37.0), so the dead-node remover's work is undone here. It
-// runs on the machine and reads the Control Plane.
+// deleted, by hand or by kluster node remove. A running kubelet never registers
+// again, and a restart does (kubernetes v1.37.0). It runs on the machine and
+// reads the Control Plane.
 type NodeRegistered struct {
 	ControlPlane stage.Exec
 	Node         string

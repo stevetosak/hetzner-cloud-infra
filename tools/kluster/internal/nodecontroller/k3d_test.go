@@ -3,8 +3,10 @@
 // The k3d test: run it through k3d-test.sh, which makes the cluster and sets
 // K3D_KUBECONFIG. The controller runs in the test with the token of its own
 // ServiceAccount, bound by the RBAC of core/nodes/node-controller.yaml, so a
-// right it lacks fails the test. The Nodes it acts on are made by hand and
-// have no kubelet, which is what a dead machine looks like.
+// right it lacks fails the test. Most Nodes it acts on are made by hand and
+// have no kubelet, which is what a dead machine looks like. One is a real
+// agent whose container is frozen and thawed: its kubelet keeps running and
+// loses the API server, which is what a pulled network cable looks like.
 package nodecontroller
 
 import (
@@ -13,6 +15,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -54,7 +57,7 @@ func TestK3d(t *testing.T) {
 	}
 	admin := kubernetes.NewForConfigOrDie(adminCfg)
 
-	waitFor(t, ctx, 3*time.Minute, "two Ready agents and the server", func() (bool, error) {
+	waitFor(t, ctx, 3*time.Minute, "three Ready agents and the server", func() (bool, error) {
 		nodes, err := admin.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
 		if err != nil {
 			return false, err
@@ -65,7 +68,7 @@ func TestK3d(t *testing.T) {
 				ready++
 			}
 		}
-		return ready == 3, nil
+		return ready == 4, nil
 	})
 
 	applyRBAC(t, ctx, admin)
@@ -73,25 +76,10 @@ func TestK3d(t *testing.T) {
 	checkRights(t, ctx, sa)
 	m := startController(t, ctx, sa)
 
-	t.Run("a dead Worker with no volume is tainted, then deleted", func(t *testing.T) {
+	t.Run("a dead Worker with no volume goes out of service and keeps its Node", func(t *testing.T) {
 		createNode(t, ctx, admin, "fake-a")
-		tainted := false
-		waitFor(t, ctx, 4*time.Minute, "fake-a deleted", func() (bool, error) {
-			n, err := admin.CoreV1().Nodes().Get(ctx, "fake-a", metav1.GetOptions{})
-			if apierrors.IsNotFound(err) {
-				return true, nil
-			}
-			if err != nil {
-				return false, err
-			}
-			tainted = tainted || hasTaint(n, deadnode.OutOfServiceTaint)
-			return false, nil
-		})
-		waitEvents(t, ctx, admin, "fake-a", EventTainted, EventRemoved)
-		if got := testutil.ToFloat64(m.removed.WithLabelValues("fake-a", "no-volume")); got == 0 {
-			t.Error("removed_timestamp_seconds{fake-a,no-volume} is not set")
-		}
-		t.Logf("the taint was seen before the delete: %v (a 2 s pass can taint and delete between two polls)", tainted)
+		waitOutOfService(t, ctx, admin, m, "fake-a")
+		waitEvents(t, ctx, admin, "fake-a", EventTainted)
 	})
 
 	t.Run("a dead Worker with a VolumeAttachment is held", func(t *testing.T) {
@@ -104,17 +92,22 @@ func TestK3d(t *testing.T) {
 		}
 	})
 
+	// Three agents are Ready; fake-a is out of service and no longer counts.
 	t.Run("half the Workers down: every one is held", func(t *testing.T) {
 		createNode(t, ctx, admin, "fake-c")
-		waitHeld(t, ctx, m, "fake-c", deadnode.MassGuard)
-		waitHeld(t, ctx, m, "fake-b", deadnode.MassGuard)
-		if err := admin.CoreV1().Nodes().Delete(ctx, "fake-c", metav1.DeleteOptions{}); err != nil {
-			t.Fatal(err)
+		createNode(t, ctx, admin, "fake-d")
+		for _, n := range []string{"fake-b", "fake-c", "fake-d"} {
+			waitHeld(t, ctx, m, n, deadnode.MassGuard)
+		}
+		for _, n := range []string{"fake-c", "fake-d"} {
+			if err := admin.CoreV1().Nodes().Delete(ctx, n, metav1.DeleteOptions{}); err != nil {
+				t.Fatal(err)
+			}
 		}
 		waitHeld(t, ctx, m, "fake-b", deadnode.VolumeAttached)
 	})
 
-	t.Run("its provider reports it off: tainted, drained, deleted", func(t *testing.T) {
+	t.Run("its provider reports it off: out of service with its volume", func(t *testing.T) {
 		n, err := admin.CoreV1().Nodes().Get(ctx, "fake-b", metav1.GetOptions{})
 		if err != nil {
 			t.Fatal(err)
@@ -123,27 +116,68 @@ func TestK3d(t *testing.T) {
 		if _, err := admin.CoreV1().Nodes().Update(ctx, n, metav1.UpdateOptions{}); err != nil {
 			t.Fatal(err)
 		}
-		// The VolumeAttachment stays (no attacher runs here), so the delete
-		// comes after the drain wait.
-		waitFor(t, ctx, 2*time.Minute, "fake-b deleted", func() (bool, error) {
-			_, err := admin.CoreV1().Nodes().Get(ctx, "fake-b", metav1.GetOptions{})
-			return apierrors.IsNotFound(err), nil
-		})
-		if got := testutil.ToFloat64(m.removed.WithLabelValues("fake-b", "provider-off")); got == 0 {
-			t.Error("removed_timestamp_seconds{fake-b,provider-off} is not set")
-		}
+		waitOutOfService(t, ctx, admin, m, "fake-b")
 	})
 
-	t.Run("the server and the agents were never touched", func(t *testing.T) {
+	t.Run("a Worker that loses its link comes back by itself", func(t *testing.T) {
+		name := os.Getenv("K3D_LINK_NODE")
+		if name == "" {
+			t.Fatal("K3D_LINK_NODE is not set; run k3d-test.sh")
+		}
+		const profile = "tosak.net.node-restriction.kubernetes.io/site"
+		before, err := admin.CoreV1().Nodes().Get(ctx, name, metav1.GetOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		before.Labels[profile] = "ts1"
+		if before, err = admin.CoreV1().Nodes().Update(ctx, before, metav1.UpdateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		createPod(t, ctx, admin, "guest", name)
+
+		// The agent's Node is named after its container.
+		docker(t, ctx, "pause", name)
+		thawed := false
+		defer func() {
+			if !thawed {
+				docker(t, context.Background(), "unpause", name)
+			}
+		}()
+		waitOutOfService(t, ctx, admin, m, name)
+		waitFor(t, ctx, 2*time.Minute, "its pod force-deleted", func() (bool, error) {
+			_, err := admin.CoreV1().Pods("default").Get(ctx, "guest", metav1.GetOptions{})
+			return apierrors.IsNotFound(err), nil
+		})
+
+		docker(t, ctx, "unpause", name)
+		thawed = true
+		waitFor(t, ctx, 3*time.Minute, "it is Ready without the taint", func() (bool, error) {
+			n, err := admin.CoreV1().Nodes().Get(ctx, name, metav1.GetOptions{})
+			if err != nil {
+				return false, err
+			}
+			return isReady(n) && !hasTaint(n, deadnode.OutOfServiceTaint), nil
+		})
+		after, err := admin.CoreV1().Nodes().Get(ctx, name, metav1.GetOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if after.UID != before.UID || after.Labels[profile] != "ts1" {
+			t.Errorf("the Node came back with UID %s and %s=%q, want UID %s and ts1", after.UID, profile, after.Labels[profile], before.UID)
+		}
+		waitEvents(t, ctx, admin, name, EventTainted, EventUntaint)
+	})
+
+	t.Run("the server and the agents are all in service at the end", func(t *testing.T) {
 		nodes, err := admin.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(nodes.Items) != 3 {
-			t.Errorf("%d Nodes left, want the 3 of the cluster", len(nodes.Items))
+		if len(nodes.Items) != 6 {
+			t.Errorf("%d Nodes, want the 4 of the cluster, fake-a and fake-b: nothing deletes a Node", len(nodes.Items))
 		}
 		for _, n := range nodes.Items {
-			if hasTaint(&n, deadnode.OutOfServiceTaint) {
+			if !strings.HasPrefix(n.Name, "fake-") && hasTaint(&n, deadnode.OutOfServiceTaint) {
 				t.Errorf("%s carries the out-of-service taint", n.Name)
 			}
 		}
@@ -221,9 +255,10 @@ func checkRights(t *testing.T, ctx context.Context, c kubernetes.Interface) {
 		attr authzv1.ResourceAttributes
 		want bool
 	}{
-		{authzv1.ResourceAttributes{Verb: "delete", Resource: "nodes"}, true},
+		{authzv1.ResourceAttributes{Verb: "delete", Resource: "nodes"}, false},
 		{authzv1.ResourceAttributes{Verb: "update", Resource: "nodes"}, true},
 		{authzv1.ResourceAttributes{Verb: "create", Resource: "nodes"}, false},
+		{authzv1.ResourceAttributes{Verb: "list", Resource: "pods"}, false},
 		{authzv1.ResourceAttributes{Verb: "delete", Resource: "pods", Namespace: "kube-system"}, false},
 		{authzv1.ResourceAttributes{Verb: "get", Resource: "secrets", Namespace: "kube-system"}, false},
 		{authzv1.ResourceAttributes{Verb: "delete", Group: "storage.k8s.io", Resource: "volumeattachments"}, false},
@@ -251,7 +286,7 @@ func startController(t *testing.T, ctx context.Context, c kubernetes.Interface) 
 	t.Cleanup(b.Shutdown)
 	m := NewMetrics()
 	ctl := New(c, nodes.Lister(), vas.Lister(), b.NewRecorder(scheme.Scheme, corev1.EventSource{Component: "node-controller"}),
-		m, deadnode.Config{After: 20 * time.Second, DrainWait: 30 * time.Second}, slog.New(slog.NewTextHandler(testWriter{t}, nil)))
+		m, 20*time.Second, slog.New(slog.NewTextHandler(testWriter{t}, nil)))
 	factory.Start(ctx.Done())
 	if !cache.WaitForCacheSync(ctx.Done(), ni.HasSynced, vi.HasSynced) {
 		t.Fatal("caches did not sync")
@@ -274,6 +309,30 @@ func createNode(t *testing.T, ctx context.Context, c kubernetes.Interface, name 
 	}
 }
 
+// createPod binds a pod to the Node itself, past the scheduler. It need not
+// run: what counts is that it is gone from the API.
+func createPod(t *testing.T, ctx context.Context, c kubernetes.Interface, name, node string) {
+	t.Helper()
+	p := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: name},
+		Spec:       corev1.PodSpec{NodeName: node, Containers: []corev1.Container{{Name: "pause", Image: "registry.k8s.io/pause:3.10"}}},
+	}
+	waitFor(t, ctx, time.Minute, "the default ServiceAccount", func() (bool, error) {
+		_, err := c.CoreV1().ServiceAccounts("default").Get(ctx, "default", metav1.GetOptions{})
+		return err == nil, nil
+	})
+	if _, err := c.CoreV1().Pods("default").Create(ctx, p, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func docker(t *testing.T, ctx context.Context, args ...string) {
+	t.Helper()
+	if out, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput(); err != nil {
+		t.Fatalf("docker %s: %v: %s", strings.Join(args, " "), err, out)
+	}
+}
+
 func createAttachment(t *testing.T, ctx context.Context, c kubernetes.Interface, node string) {
 	t.Helper()
 	pv := "pv-" + node
@@ -287,6 +346,19 @@ func createAttachment(t *testing.T, ctx context.Context, c kubernetes.Interface,
 	if _, err := c.StorageV1().VolumeAttachments().Create(ctx, va, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// waitOutOfService waits until the Node carries the taint and the metric
+// tells of it; the Node itself must be there the whole time.
+func waitOutOfService(t *testing.T, ctx context.Context, c kubernetes.Interface, m *Metrics, node string) {
+	t.Helper()
+	waitFor(t, ctx, 4*time.Minute, node+" out of service", func() (bool, error) {
+		n, err := c.CoreV1().Nodes().Get(ctx, node, metav1.GetOptions{})
+		if err != nil {
+			return false, err
+		}
+		return hasTaint(n, deadnode.OutOfServiceTaint) && testutil.ToFloat64(m.outOfService.WithLabelValues(node)) == 1, nil
+	})
 }
 
 func waitHeld(t *testing.T, ctx context.Context, m *Metrics, node string, why deadnode.Reason) {

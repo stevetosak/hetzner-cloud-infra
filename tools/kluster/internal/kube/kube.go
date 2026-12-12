@@ -42,6 +42,8 @@ type Node struct {
 	Kubelet      string
 	ControlPlane bool
 	ProviderID   string
+	// PodCIDR is the Node's pod subnet, "" until a controller has given it one.
+	PodCIDR string
 	// Unschedulable is set by a cordon, and so by a drain.
 	Unschedulable bool
 	// Uninitialized is the cloud provider's taint, there until the cloud
@@ -81,6 +83,7 @@ func ParseNodes(b []byte) ([]Node, error) {
 			} `json:"metadata"`
 			Spec struct {
 				ProviderID    string                                `json:"providerID"`
+				PodCIDR       string                                `json:"podCIDR"`
 				Unschedulable bool                                  `json:"unschedulable"`
 				Taints        []struct{ Key, Value, Effect string } `json:"taints"`
 			} `json:"spec"`
@@ -101,6 +104,7 @@ func ParseNodes(b []byte) ([]Node, error) {
 	nodes := make([]Node, 0, len(list.Items))
 	for _, it := range list.Items {
 		n := Node{Name: it.Metadata.Name, Kubelet: it.Status.NodeInfo.KubeletVersion, ProviderID: it.Spec.ProviderID,
+			PodCIDR:       it.Spec.PodCIDR,
 			Unschedulable: it.Spec.Unschedulable, CapacityMemory: it.Status.Capacity["memory"],
 			AllocatableMemory: it.Status.Allocatable["memory"], Labels: it.Metadata.Labels}
 		for _, t := range it.Spec.Taints {

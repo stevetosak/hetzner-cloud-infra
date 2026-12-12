@@ -1,5 +1,5 @@
-// Package deadnode holds the rules of the dead-node remover (ADR 0016,
-// Amendment 2026-11-24) as one pure function: what the Nodes look like and the
+// Package deadnode holds the rules that take a dead Worker out of service and
+// back in (ADR 0016, Amendments 2026-11-24 and 2026-12-12) as one pure function: what the Nodes look like and the
 // time go in, the actions come out. It knows no Kubernetes client, so its
 // tests prove every rule without a cluster; internal/nodecontroller reads the
 // cluster into Nodes and carries the actions out.
@@ -10,15 +10,17 @@
 //   - A Worker becomes due 20 minutes after its Ready condition last changed.
 //   - A pause annotation that has not ended holds it; one that cannot be read
 //     holds it too, so a typo is seen instead of ignored.
-//   - Unless more than half of the Workers are Ready, nothing is done: many
-//     Workers lost at once points at the Control Plane's side.
+//   - Unless more than half of the Workers in service are Ready, nothing is
+//     done: many Workers lost at once points at the Control Plane's side.
 //   - A Worker with a VolumeAttachment is acted on only when its provider
 //     reports it off (the CCM's shutdown taint); otherwise it is held.
-//   - Otherwise it gets the out-of-service taint, and once its pods and
-//     VolumeAttachments are gone, or DrainWait has passed, it is deleted.
+//   - Otherwise it gets the out-of-service taint: its pods are force-deleted
+//     and start elsewhere.
 //
-// A Worker that is Ready again while it carries the out-of-service taint gets
-// the taint back off.
+// Its Node stays. A running kubelet never registers again once its Node is
+// deleted, and the profile labels, which no kubelet can set, would go with it.
+// So a Worker that is Ready again only needs the taint taken off, and it is
+// back in service with nobody at a keyboard.
 package deadnode
 
 import (
@@ -43,17 +45,9 @@ const (
 	PauseAnnotation = "tosak.net/dead-node-remover.pause-until"
 )
 
-// Config holds the two durations of the rules.
-type Config struct {
-	// After is how long a Worker stays not Ready before it is due.
-	After time.Duration
-	// DrainWait is how long a tainted Worker's pods and volumes get to go
-	// before it is deleted anyway.
-	DrainWait time.Duration
-}
-
-// Defaults are the values ADR 0016 sets.
-var Defaults = Config{After: 20 * time.Minute, DrainWait: 5 * time.Minute}
+// DefaultAfter is how long a Worker stays not Ready before it is due (ADR
+// 0016).
+const DefaultAfter = 20 * time.Minute
 
 // Node is what the rules read of one Node.
 type Node struct {
@@ -67,16 +61,12 @@ type Node struct {
 	Since time.Time
 	// ProviderOff is true when the Node carries ShutdownTaint.
 	ProviderOff bool
-	// Tainted is when the out-of-service taint was added; zero when the Node
-	// does not carry it.
-	Tainted time.Time
+	// OutOfService is true when the Node carries OutOfServiceTaint.
+	OutOfService bool
 	// Pause is the PauseAnnotation's value, "" when there is none.
 	Pause string
 	// Volumes counts the VolumeAttachments that name the Node.
 	Volumes int
-	// Pods counts the pods still bound to the Node. It is read only for a
-	// tainted Node and is 0 otherwise.
-	Pods int
 }
 
 // Kind is what an Action does.
@@ -85,7 +75,6 @@ type Kind string
 const (
 	Taint   Kind = "taint"
 	Untaint Kind = "untaint"
-	Delete  Kind = "delete"
 	Hold    Kind = "hold"
 )
 
@@ -98,7 +87,7 @@ const (
 	NoVolume Reason = "no-volume"
 	// ProviderReportsOff: the provider reports the server off.
 	ProviderReportsOff Reason = "provider-off"
-	// ReadyAgain: the Worker turned Ready before it was deleted.
+	// ReadyAgain: the Worker is out of service and Ready again.
 	ReadyAgain Reason = "ready-again"
 
 	VolumeAttached Reason = "volume-attached"
@@ -117,14 +106,16 @@ type Action struct {
 }
 
 // Decide returns the actions for the Nodes at the time now, in the order of
-// the Nodes' names. A Worker that is not yet due, or whose drain is still
-// running, gets no action.
-func Decide(nodes []Node, now time.Time, c Config) []Action {
+// the Nodes' names. A Worker that is not yet due, or that is out of service and
+// still not Ready, gets no action.
+func Decide(nodes []Node, now time.Time, after time.Duration) []Action {
 	sorted := slices.Clone(nodes)
 	slices.SortFunc(sorted, func(a, b Node) int { return cmp.Compare(a.Name, b.Name) })
 	workers, ready := 0, 0
 	for _, n := range sorted {
-		if n.ControlPlane {
+		// A Worker already out of service does not count: its loss is dealt
+		// with, and it must not weaken the guard for the next one.
+		if n.ControlPlane || (n.OutOfService && !n.Ready) {
 			continue
 		}
 		workers++
@@ -136,28 +127,28 @@ func Decide(nodes []Node, now time.Time, c Config) []Action {
 
 	var out []Action
 	for _, n := range sorted {
-		if a, ok := decideOne(n, now, c, quorum, ready, workers); ok {
+		if a, ok := decideOne(n, now, after, quorum, ready, workers); ok {
 			out = append(out, a)
 		}
 	}
 	return out
 }
 
-func decideOne(n Node, now time.Time, c Config, quorum bool, ready, workers int) (Action, bool) {
+func decideOne(n Node, now time.Time, after time.Duration, quorum bool, ready, workers int) (Action, bool) {
 	act := func(k Kind, r Reason, detail string, args ...any) (Action, bool) {
 		return Action{Kind: k, Node: n.Name, Reason: r, Detail: fmt.Sprintf(detail, args...)}, true
 	}
 	if n.ControlPlane {
 		return Action{}, false
 	}
-	if n.Ready {
-		if !n.Tainted.IsZero() {
-			return act(Untaint, ReadyAgain, "%s is Ready again before its delete; the out-of-service taint comes off", n.Name)
-		}
+	switch {
+	case n.Ready && n.OutOfService:
+		return act(Untaint, ReadyAgain, "%s is Ready again; the out-of-service taint comes off", n.Name)
+	case n.Ready, n.OutOfService:
 		return Action{}, false
 	}
 	down := now.Sub(n.Since)
-	if down < c.After {
+	if down < after {
 		return Action{}, false
 	}
 	until, err := ParsePause(n.Pause)
@@ -168,7 +159,7 @@ func decideOne(n Node, now time.Time, c Config, quorum bool, ready, workers int)
 		return act(Hold, Paused, "%s is paused until %s", n.Name, until.UTC().Format(time.RFC3339))
 	}
 	if !quorum {
-		return act(Hold, MassGuard, "%s is not Ready for %s, but only %d of %d Workers are Ready; nothing is removed while half or more are down",
+		return act(Hold, MassGuard, "%s is not Ready for %s, but only %d of %d Workers in service are Ready; nothing is done while half or more are down",
 			n.Name, round(down), ready, workers)
 	}
 	why := allowance(n)
@@ -180,22 +171,10 @@ func decideOne(n Node, now time.Time, c Config, quorum bool, ready, workers int)
 	if !until.IsZero() {
 		pause = ", after its pause ended at " + until.UTC().Format(time.RFC3339)
 	}
-	if n.Tainted.IsZero() {
-		return act(Taint, why, "%s is not Ready for %s (%s%s); it gets the out-of-service taint", n.Name, round(down), why, pause)
-	}
-	draining := now.Sub(n.Tainted)
-	switch {
-	case n.Pods == 0 && n.Volumes == 0:
-		return act(Delete, why, "%s is not Ready for %s (%s%s); its pods and volumes are gone, so its Node is deleted",
-			n.Name, round(down), why, pause)
-	case draining >= c.DrainWait:
-		return act(Delete, why, "%s is not Ready for %s (%s%s); %d pod(s) and %d VolumeAttachment(s) remain after %s, and its Node is deleted anyway",
-			n.Name, round(down), why, pause, n.Pods, n.Volumes, round(draining))
-	}
-	return Action{}, false
+	return act(Taint, why, "%s is not Ready for %s (%s%s); it gets the out-of-service taint and its pods start elsewhere", n.Name, round(down), why, pause)
 }
 
-// allowance is why a due Worker may be removed, or "" when its volumes hold
+// allowance is why a due Worker may go out of service, or "" when its volumes hold
 // it: only a Worker whose provider reports it off may lose a volume.
 func allowance(n Node) Reason {
 	switch {

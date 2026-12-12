@@ -1,7 +1,8 @@
-// Command node-controller runs in the cluster and removes a dead Worker
-// (ADR 0016, Amendment 2026-11-24): after 20 minutes not Ready it gives the
-// Node the out-of-service taint and then deletes it, held back by the guards
-// of internal/deadnode. Its manifests are in core/nodes.
+// Command node-controller runs in the cluster and takes a dead Worker out of
+// service (ADR 0016, Amendments 2026-11-24 and 2026-12-12): after 20 minutes
+// not Ready it gives the Node the out-of-service taint, held back by the guards
+// of internal/deadnode, and takes it off once the Node is Ready again. Its
+// manifests are in core/nodes.
 //
 // In the cluster it uses its ServiceAccount; --kubeconfig points it at
 // another cluster, as the k3d test does.
@@ -44,10 +45,8 @@ func main() {
 }
 
 func run(log *slog.Logger) error {
-	cfg := deadnode.Defaults
 	kubeconfig := flag.String("kubeconfig", "", "a kubeconfig file; empty uses the pod's ServiceAccount")
-	flag.DurationVar(&cfg.After, "after", cfg.After, "how long a Worker stays not Ready before it is due")
-	flag.DurationVar(&cfg.DrainWait, "drain-wait", cfg.DrainWait, "how long a tainted Worker's pods and volumes get to go before its delete")
+	after := flag.Duration("after", deadnode.DefaultAfter, "how long a Worker stays not Ready before it goes out of service")
 	interval := flag.Duration("interval", 30*time.Second, "the time between two passes")
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -84,7 +83,7 @@ func run(log *slog.Logger) error {
 	recorder := broadcaster.NewRecorder(scheme.Scheme, corev1.EventSource{Component: "node-controller"})
 
 	metrics := nodecontroller.NewMetrics()
-	c := nodecontroller.New(client, nodes.Lister(), attachments.Lister(), recorder, metrics, cfg, log)
+	c := nodecontroller.New(client, nodes.Lister(), attachments.Lister(), recorder, metrics, *after, log)
 
 	var synced atomic.Bool
 	srv := &http.Server{
@@ -101,7 +100,7 @@ func run(log *slog.Logger) error {
 		return errors.New("the Node and VolumeAttachment caches did not sync")
 	}
 	synced.Store(true)
-	log.Info("started", "after", cfg.After, "drainWait", cfg.DrainWait, "interval", *interval, "listen", *listen)
+	log.Info("started", "after", *after, "interval", *interval, "listen", *listen)
 
 	done := make(chan struct{})
 	go func() { c.Run(ctx, *interval); close(done) }()

@@ -1,13 +1,13 @@
 // Package nodecontroller is the cluster side of node-controller (ADR 0016,
-// Amendment 2026-11-24): it reads the Nodes and VolumeAttachments from an
-// informer cache, asks internal/deadnode what to do, and carries that out
-// through the API, with an Event, a log line and a metric for each step.
+// Amendments 2026-11-24 and 2026-12-12): it reads the Nodes and
+// VolumeAttachments from an informer cache, asks internal/deadnode what to do,
+// and carries that out through the API, with an Event, a log line and a metric
+// for each step.
 //
 // It runs as one replica and holds no state that matters: the clock of a
-// Worker is its Ready condition's lastTransitionTime and the start of its
-// drain is the taint's timeAdded, both on the Node. Every step is safe to
-// repeat, so a restart, or two copies for a moment during a rollout, does no
-// harm.
+// Worker is its Ready condition's lastTransitionTime, and that it is out of
+// service is its taint, both on the Node. Every step is safe to repeat, so a
+// restart, or two copies for a moment during a rollout, does no harm.
 package nodecontroller
 
 import (
@@ -34,7 +34,6 @@ import (
 // The Event reasons, as kubectl get events shows them.
 const (
 	EventTainted  = "OutOfServiceTaint"
-	EventRemoved  = "NodeRemoved"
 	EventUntaint  = "BackInService"
 	EventHeld     = "RemovalHeld"
 	controlPlane  = "node-role.kubernetes.io/control-plane"
@@ -48,7 +47,7 @@ type Controller struct {
 	attachments storagelisters.VolumeAttachmentLister
 	events      record.EventRecorder
 	metrics     *Metrics
-	cfg         deadnode.Config
+	after       time.Duration
 	now         func() time.Time
 	log         *slog.Logger
 
@@ -64,10 +63,10 @@ type Controller struct {
 // New makes a Controller. The listers must come from informers that have
 // started and synced.
 func New(client kubernetes.Interface, nodes corelisters.NodeLister, attachments storagelisters.VolumeAttachmentLister,
-	events record.EventRecorder, m *Metrics, cfg deadnode.Config, log *slog.Logger) *Controller {
+	events record.EventRecorder, m *Metrics, after time.Duration, log *slog.Logger) *Controller {
 	return &Controller{
 		client: client, nodes: nodes, attachments: attachments, events: events, metrics: m,
-		cfg: cfg, now: time.Now, log: log, held: map[string]deadnode.Reason{},
+		after: after, now: time.Now, log: log, held: map[string]deadnode.Reason{},
 	}
 }
 
@@ -117,21 +116,12 @@ func (c *Controller) Pass(ctx context.Context) error {
 	in := make([]deadnode.Node, 0, len(nodes))
 	byName := make(map[string]*corev1.Node, len(nodes))
 	for _, n := range nodes {
-		d := Read(n, perNode[n.Name])
-		if !d.Ready && !d.Tainted.IsZero() {
-			// Only a tainted Node waits on its pods, so only its pods are
-			// listed, straight from the API.
-			pods, err := c.client.CoreV1().Pods(metav1.NamespaceAll).List(ctx, metav1.ListOptions{FieldSelector: "spec.nodeName=" + n.Name})
-			if err != nil {
-				return fmt.Errorf("list the pods of %s: %w", n.Name, err)
-			}
-			d.Pods = len(pods.Items)
-		}
-		in = append(in, d)
+		in = append(in, Read(n, perNode[n.Name]))
 		byName[n.Name] = n
 	}
+	c.metrics.setOutOfService(in)
 
-	actions := deadnode.Decide(in, now, c.cfg)
+	actions := deadnode.Decide(in, now, c.after)
 	c.metrics.held.Reset()
 	holds := map[string]deadnode.Reason{}
 	var errs []error
@@ -171,10 +161,10 @@ func (c *Controller) hold(a deadnode.Action, n *corev1.Node) {
 	c.log.Info("held", "node", a.Node, "reason", a.Reason, "detail", a.Detail)
 }
 
-// act carries out a Taint, Untaint or Delete on a fresh copy of the Node. It
-// does nothing when the Node it decided on is gone or was replaced by a new
-// one of the same name, or when a Taint or Delete finds it Ready again: the
-// next pass decides afresh.
+// act carries out a Taint or an Untaint on a fresh copy of the Node. It does
+// nothing when the Node it decided on is gone or was replaced by a new one of
+// the same name, or when a Taint finds it Ready again: the next pass decides
+// afresh.
 func (c *Controller) act(ctx context.Context, a deadnode.Action, seen *corev1.Node, now time.Time) error {
 	nodes := c.client.CoreV1().Nodes()
 	n, err := nodes.Get(ctx, a.Node, metav1.GetOptions{})
@@ -188,7 +178,7 @@ func (c *Controller) act(ctx context.Context, a deadnode.Action, seen *corev1.No
 		c.log.Info("skipped: the Node was replaced since the pass read it", "node", a.Node, "action", a.Kind)
 		return nil
 	}
-	if a.Kind != deadnode.Untaint && isReady(n) {
+	if a.Kind == deadnode.Taint && isReady(n) {
 		c.log.Info("skipped: the Node turned Ready since the pass read it", "node", a.Node, "action", a.Kind)
 		return nil
 	}
@@ -216,19 +206,6 @@ func (c *Controller) act(ctx context.Context, a deadnode.Action, seen *corev1.No
 			return err
 		}
 		c.events.Event(n, corev1.EventTypeNormal, EventUntaint, a.Detail)
-	case deadnode.Delete:
-		// The Event goes first: it names the Node object, which the delete
-		// takes away.
-		c.events.Event(n, corev1.EventTypeWarning, EventRemoved, a.Detail+". Bring the machine back with: kluster node add "+a.Node)
-		uid := n.UID
-		err := nodes.Delete(ctx, a.Node, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &uid}})
-		if apierrors.IsNotFound(err) || apierrors.IsConflict(err) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		c.metrics.removed.WithLabelValues(a.Node, string(a.Reason)).Set(float64(now.Unix()))
 	default:
 		return fmt.Errorf("unknown action %q", a.Kind)
 	}
@@ -244,17 +221,20 @@ func (c *Controller) heartbeat(now time.Time, in []deadnode.Node, actions int) {
 		return
 	}
 	c.lastHeartbeat = now
-	workers, ready := 0, 0
+	workers, ready, out := 0, 0, 0
 	for _, n := range in {
 		if n.ControlPlane {
 			continue
 		}
 		workers++
-		if n.Ready {
+		switch {
+		case n.Ready:
 			ready++
+		case n.OutOfService:
+			out++
 		}
 	}
-	c.log.Info("pass", "workers", workers, "ready", ready, "actions", actions)
+	c.log.Info("pass", "workers", workers, "ready", ready, "outOfService", out, "actions", actions)
 }
 
 // Read turns a Node and the count of its VolumeAttachments into what the
@@ -262,11 +242,12 @@ func (c *Controller) heartbeat(now time.Time, in []deadnode.Node, actions int) {
 // label or taint: either one is enough to keep it out.
 func Read(n *corev1.Node, volumes int) deadnode.Node {
 	d := deadnode.Node{
-		Name:        n.Name,
-		Since:       n.CreationTimestamp.Time,
-		ProviderOff: hasTaint(n, deadnode.ShutdownTaint),
-		Pause:       n.Annotations[deadnode.PauseAnnotation],
-		Volumes:     volumes,
+		Name:         n.Name,
+		Since:        n.CreationTimestamp.Time,
+		ProviderOff:  hasTaint(n, deadnode.ShutdownTaint),
+		OutOfService: hasTaint(n, deadnode.OutOfServiceTaint),
+		Pause:        n.Annotations[deadnode.PauseAnnotation],
+		Volumes:      volumes,
 	}
 	_, label := n.Labels[controlPlane]
 	d.ControlPlane = label || hasTaint(n, controlPlane)
@@ -275,16 +256,6 @@ func Read(n *corev1.Node, volumes int) deadnode.Node {
 			d.Ready = cond.Status == corev1.ConditionTrue
 			if !cond.LastTransitionTime.IsZero() {
 				d.Since = cond.LastTransitionTime.Time
-			}
-		}
-	}
-	for _, t := range n.Spec.Taints {
-		if t.Key == deadnode.OutOfServiceTaint {
-			// A taint added by hand may carry no time: its drain counts from
-			// the Node's last change of readiness instead, which is earlier.
-			d.Tainted = d.Since
-			if t.TimeAdded != nil {
-				d.Tainted = t.TimeAdded.Time
 			}
 		}
 	}

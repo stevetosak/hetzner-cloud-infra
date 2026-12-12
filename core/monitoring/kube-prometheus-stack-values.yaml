@@ -55,6 +55,14 @@ coreDns:
 windowsMonitoring:
   enabled: false
 
+# Every Node runs Linux: no dashboards for AIX and macOS.
+nodeExporter:
+  operatingSystems:
+    aix:
+      enabled: false
+    darwin:
+      enabled: false
+
 # ---------------------------------------------------------------------------
 # The chart's rules: all of them, minus the deny list (ADR 0011)
 #
@@ -170,9 +178,9 @@ alertmanager:
       resolve_timeout: 5m
     # The chart's defaults: a critical alert silences the warning and info
     # alerts of the same name and namespace; InfoInhibitor silences info.
-    # VPAResized (ADR 0014) and NodeRemoved (ADR 0016) are info but go to
-    # the Alert Chat, so InfoInhibitor leaves them alone: it fires in every
-    # namespace that has no warning, which would hold back each notice.
+    # VPAResized (ADR 0014) is info but goes to the Alert Chat, so
+    # InfoInhibitor leaves it alone: it fires in every namespace that has no
+    # warning, which would hold back each notice.
     inhibit_rules:
       - source_matchers: ['severity = critical']
         target_matchers: ['severity =~ warning|info']
@@ -181,7 +189,7 @@ alertmanager:
         target_matchers: ['severity = info']
         equal: [namespace, alertname]
       - source_matchers: ['alertname = InfoInhibitor']
-        target_matchers: ['severity = info', 'alertname != VPAResized', 'alertname != NodeRemoved']
+        target_matchers: ['severity = info', 'alertname != VPAResized']
         equal: [namespace]
       - target_matchers: ['alertname = InfoInhibitor']
     route:
@@ -211,10 +219,6 @@ alertmanager:
           matchers: ['alertname = "VPAResized"']
           group_wait: 5m
           group_interval: 5m
-        # A Node that node-controller deleted (ADR 0016, Amendment 2026-11-24):
-        # info, yet the operator sees each one, never a resolved message.
-        - receiver: telegram-notice
-          matchers: ['alertname = "NodeRemoved"']
         # info stays in Grafana (ADR 0011).
         - receiver: 'null'
           matchers: ['severity = "info"']
@@ -307,12 +311,26 @@ grafana:
   grafana.ini:
     server:
       root_url: https://grafana.tosak.net
+    # The first page after the login: dashboards/home.json, as the sidecar
+    # writes it.
+    dashboards:
+      default_home_dashboard_path: /tmp/dashboards/home.json
     analytics:
       check_for_updates: false
       check_for_plugin_updates: false
       reporting_enabled: false
 
   sidecar:
+    # The annotation grafana_folder of a dashboard's ConfigMap names its folder
+    # in Grafana; without it the dashboard is at the top level. The chart gives
+    # every dashboard of its own the one folder below; kustomization.yaml moves
+    # the few that belong elsewhere.
+    dashboards:
+      folderAnnotation: grafana_folder
+      annotations:
+        grafana_folder: Kubernetes
+      provider:
+        foldersFromFilesStructure: true
     image:
       tag: 2.14.1
       sha: 092dbe0c335fba9af414a27630ca68f34df6185784fa847d9954187e69dbfdd7
@@ -348,6 +366,10 @@ grafana:
 # ---------------------------------------------------------------------------
 kube-state-metrics:
   revisionHistoryLimit: 3
+  # kube_node_labels carries only these labels: the server type and the site of
+  # each Node, for the home dashboard.
+  metricLabelsAllowlist:
+    - nodes=[node.kubernetes.io/instance-type,tosak.net.node-restriction.kubernetes.io/site]
   image:
     tag: v2.20.0
     # This chart wants the prefix; the others add it.
@@ -362,6 +384,16 @@ kube-state-metrics:
 # dead Control Plane node shows.
 prometheus-node-exporter:
   revisionHistoryLimit: 3
+  # The Node's name in place of its address: `instance`, which the upstream
+  # dashboards list, and `node`, the label kube-state-metrics and the kubelet
+  # use, so a query joins all three without a detour through node_uname_info.
+  prometheus:
+    monitor:
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_node_name]
+          targetLabel: instance
+        - sourceLabels: [__meta_kubernetes_pod_node_name]
+          targetLabel: node
   image:
     tag: v1.12.1   # the chart appends -distroless itself
     digest: sha256:8c9bac11973b94b59be88d6e11fee4429aa743c8846cdc75d65b18db33f6a106

@@ -20,7 +20,7 @@ const manualOutRunbook = "docs/runbook/workers.md#take-a-manual-machine-out"
 // /var/lib/kubelet, and leaves all of these.
 var (
 	podNetworkDirs  = []string{"/etc/cni/net.d", "/var/lib/cni", "/run/flannel"}
-	podNetworkLinks = []string{"cni0", "flannel.1"}
+	podNetworkLinks = []string{podBridge, "flannel.1"}
 )
 
 // ManualReset undoes the join of a manual machine, so it can leave the cluster or
@@ -41,7 +41,7 @@ func (ManualReset) script() string {
 	}
 	s += "\n"
 	for _, l := range podNetworkLinks {
-		s += "if ip link show " + l + " >/dev/null 2>&1; then ip link delete " + l + "; fi\n"
+		s += deleteLink(l)
 	}
 	return s
 }
