@@ -1,0 +1,16 @@
+# Synced by the Application core-media-backup (ADR 0010). NOT listed: the
+# namespace, which `kluster services seed` applies, and the *.enc.yaml
+# Secrets, which `kluster secrets apply` owns (secrets.yaml).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - cronjob.yaml
+# The script and the list stay real files, tested as such
+# (copy/copy.test.mjs). The name gets a content hash, so a change rolls into
+# the CronJob.
+configMapGenerator:
+  - name: media-copy
+    namespace: media-backup
+    files:
+      - copy/copy.sh
+      - copy/buckets

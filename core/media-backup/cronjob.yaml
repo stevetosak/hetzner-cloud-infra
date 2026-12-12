@@ -1,0 +1,95 @@
+# The daily copy of every client media bucket from Cloudflare R2 into a
+# versioned Scaleway bucket (Plan: client media backup; ADR 0012, Amendment
+# 2026-12-12). The logic is copy/copy.sh, the list of buckets copy/buckets.
+#
+# Run it by hand at any time:
+#   kubectl create job --from=cronjob/media-copy -n media-backup media-copy-manual-$(date -u +%Y%m%d%H%M)
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: media-copy
+  namespace: media-backup
+spec:
+  # 02:30 UTC, the night in the clients' time zone. ClientMediaCopyLate
+  # (core/monitoring/rules/media-backup.yaml) fires 30 hours after the last
+  # success: 08:30 UTC on the day a run was missed.
+  schedule: "30 2 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  # A run missed while the control plane was down still happens that day.
+  startingDeadlineSeconds: 43200
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      # rclone retries inside the run. A second pod would delete up to the
+      # list's limit once more.
+      backoffLimit: 0
+      activeDeadlineSeconds: 7200
+      template:
+        spec:
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: copy
+              # The same image as the Restore Drill's copy of the mail bucket
+              # (core/pg-drill/drill/mail-pod.yaml): change both together.
+              image: rclone/rclone:1.71.2@sha256:3103526c506266a9ecdf064efe99bf3677d92ef6407af124d8c56b4f49cbaa51
+              imagePullPolicy: IfNotPresent
+              command: [sh, /copy/copy.sh]
+              env:
+                # The remote `r2`: the account's endpoint (not secret, as in
+                # core/cnpg/objectstore.yaml) and a token that only reads.
+                - {name: RCLONE_CONFIG_R2_TYPE, value: s3}
+                - {name: RCLONE_CONFIG_R2_PROVIDER, value: Cloudflare}
+                - {name: RCLONE_CONFIG_R2_REGION, value: auto}
+                - {name: RCLONE_CONFIG_R2_ENDPOINT, value: "https://5621ce9e64f6881e8e6229573adf3b36.r2.cloudflarestorage.com"}
+                - name: RCLONE_CONFIG_R2_ACCESS_KEY_ID
+                  valueFrom: {secretKeyRef: {name: r2-client-media-readonly, key: ACCESS_KEY_ID}}
+                - name: RCLONE_CONFIG_R2_SECRET_ACCESS_KEY
+                  valueFrom: {secretKeyRef: {name: r2-client-media-readonly, key: SECRET_ACCESS_KEY}}
+                # The remote `scw`. no_check_bucket: rclone must not try to
+                # create a bucket; the key may not.
+                - {name: RCLONE_CONFIG_SCW_TYPE, value: s3}
+                - {name: RCLONE_CONFIG_SCW_PROVIDER, value: Scaleway}
+                - {name: RCLONE_CONFIG_SCW_REGION, value: nl-ams}
+                - {name: RCLONE_CONFIG_SCW_ENDPOINT, value: "https://s3.nl-ams.scw.cloud"}
+                - {name: RCLONE_CONFIG_SCW_NO_CHECK_BUCKET, value: "true"}
+                - name: RCLONE_CONFIG_SCW_ACCESS_KEY_ID
+                  valueFrom: {secretKeyRef: {name: scw-client-media, key: ACCESS_KEY_ID}}
+                - name: RCLONE_CONFIG_SCW_SECRET_ACCESS_KEY
+                  valueFrom: {secretKeyRef: {name: scw-client-media, key: SECRET_ACCESS_KEY}}
+                - {name: RCLONE_CONFIG, value: /tmp/rclone.conf}
+                - {name: HOME, value: /tmp}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ['ALL']
+              # The first guess of ADR 0013; a CronJob keeps it until a
+              # measured window holds one of its runs.
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  memory: 256Mi
+              volumeMounts:
+                - name: copy
+                  mountPath: /copy
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: copy
+              configMap:
+                name: media-copy
+            - name: tmp
+              emptyDir: {}
