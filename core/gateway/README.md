@@ -27,6 +27,15 @@ uploaded at zone level, SSL/TLS Full (strict)), and the DNS-01 token in
 `cert-manager/cloudflare-dns-token` must reach the zone, or the certificate
 is never issued.
 
+A Client listener shares port 443 with the hostname-less `https` listener, so
+Envoy Gateway sets `OverlappingTLSConfig=True` on both and offers only
+`http/1.1` in ALPN on the Client's filter chains, to stop HTTP/2 connection
+reuse across certificates. The shared `https` chain keeps `h2` and
+`http/1.1`, so gRPC on `tosak.net` is unaffected; a Client host is served to
+Cloudflare over HTTP/1.1. Seen in Envoy's `config_dump` on v1.9.1 after the
+alarmi.mk listeners went live on 2026-12-11; both Client chains still require
+the origin-pull client certificate.
+
 ## 🔴 The chart installs the EXPERIMENTAL Gateway API channel by default
 
 `crds.gatewayAPI.channel` defaults to `experimental` in the chart, and the CRDs

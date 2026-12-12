@@ -23,7 +23,9 @@ Applies every `crds.yaml` in `core/`, server-side. Only kluster owns CRDs: the `
 
 ## seed-namespaces
 
-Applies every Namespace file: those of `core/` and those of the projects in the `projects` generator list. ArgoCD owns no Namespace. The stage refuses an object whose namespace the environment does not create (a Role in `doma` in a rehearsal that has no `doma`), because ArgoCD would retry it for ever.
+Applies every Namespace file: those of `core/`, those of the projects in the `projects` generator list and, on live, `clients/<name>/namespace.yaml` of each Client in the `clients` list. ArgoCD owns no Namespace. The stage refuses an object whose namespace the environment does not create (a Role in `doma` in a rehearsal that has no `doma`), because ArgoCD would retry it for ever.
+
+A change that adds a namespace and its Secrets is a seed from the branch, then the merge: Namespaces and Secrets come from the working tree, while the ArgoCD parts stay those of `master`, so the merge's sync finds the namespace and the Secrets in place. The first Client was admitted this way on 2026-12-11: the seed from `feat/alarmi-hosting` created `alarmi`, `alarmi/credentials` and `argocd/repo-alarmi`, and after the merge every core Application reached Synced and Healthy with no failed sync.
 
 ## seed-secrets
 
