@@ -2,7 +2,7 @@
 title: "Client media backup: each client bucket has an off-account copy"
 description: "Why a client's R2 media bucket needs a copy outside Cloudflare, why a daily copy into a versioned Scaleway bucket was chosen, and the steps that build and prove it."
 type: plan
-status: active
+status: done
 topics: [backups, storage]
 ---
 
@@ -75,14 +75,23 @@ Procedure page adds the next client bucket to the job.
       one Scaleway Project or one for each client, whether staging buckets are
       copied, and how a failed or late copy is reported. Decided 2026-12-12,
       above.
-- [ ] The operator creates the Scaleway Project `client-media`, the versioned
+- [x] The operator creates the Scaleway Project `client-media`, the versioned
       bucket `tosak-alarmimk-media` with its 90-day expiry of old versions and
       its bucket policy, a key for it, and an R2 token with Object Read on
       `alarmimk-media` only; each value goes to Bitwarden and its entry to the
-      Secret Catalog.
-- [ ] The copy job in `core/media-backup`, with its tests.
-- [ ] Live: the first copy, then the restore proof with a deleted test object,
-      and the proof that the copy's key cannot delete an old version.
-- [ ] The alert on a failed or late copy, seen once in Alertmanager.
-- [ ] A Procedure page:
+      Secret Catalog. Read back with the copy's key on 2026-12-12: versioning
+      enabled, old versions expire after 90 days, and no other bucket listed;
+      the R2 token is refused on the staging bucket.
+- [x] The copy job in `core/media-backup`, with its tests (PR #202, `11cc861`).
+- [x] Live: the first copy, then the restore proof with a deleted test object,
+      and the proof that the copy's key cannot delete an old version. On
+      2026-12-12 the Job `media-copy-manual-202612121655` left 2 objects and
+      119,497 bytes in both buckets; a test image came back from its old
+      version with the same sha256, `Content-Type` and `Cache-Control`; the
+      delete of an old version was answered with `AccessDenied`.
+- [x] The alert on a failed or late copy, seen once in Alertmanager:
+      `ClientMediaCopyLate` fired on 2026-12-12 at 17:45:28 UTC, after the
+      CronJob's last success time was set back 31 hours, and cleared within a
+      minute of the next successful run.
+- [x] A Procedure page:
       [Back up a client media bucket](../runbook/back-up-a-client-media-bucket.md).

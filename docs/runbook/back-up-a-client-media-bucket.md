@@ -2,6 +2,7 @@
 title: "Back up a client media bucket"
 description: "How a client's R2 media bucket joins the daily copy into a versioned Scaleway bucket, how a deleted file comes back from the copy, and what to do when the copy fails or is late."
 type: procedure
+verified: 2026-12-12
 topics: [backups, storage]
 ---
 
@@ -27,11 +28,12 @@ The operator does the steps at Scaleway and Cloudflare by hand. The steps use
    and abort incomplete multipart uploads after 7 days. 🔴 Leave "Expire
    current versions" off. It would delete the files of the copy itself.
 
-3. Set the bucket policy in the JSON editor, with "Maintain access to bucket"
-   checked, so the operator keeps access in the console. The application's ID
-   is on the IAM page of `client-media-copy`. Scaleway refuses every action
-   that is not listed, and `s3:DeleteObjectVersion` is left out on purpose:
-   the key's IAM policy would allow it
+3. Set the bucket policy: Object Storage, tab "Bucket policies", "Create
+   bucket policy", with the JSON editor as the method and "Maintain access to
+   bucket" checked, so the operator keeps access in the console. The
+   application's ID is on the IAM page of `client-media-copy`. Scaleway
+   refuses every action that is not listed, and `s3:DeleteObjectVersion` is
+   left out on purpose: the key's IAM policy would allow it
    ([ADR 0012](../adr/0012-mail-is-self-hosted-on-stalwart-and-sent-through-amazon-ses.md#amendments),
    2026-12-12).
 
@@ -84,6 +86,9 @@ The key itself was made once, for the first client: the IAM application
 (`ObjectStorageObjectsRead`, `ObjectStorageObjectsWrite`,
 `ObjectStorageObjectsDelete`, `ObjectStorageBucketsRead`), in the Bitwarden
 items that [`secrets.yaml`](../../secrets.yaml) names under `media-backup/`.
+A new API key, as for a rotation, has the application as its bearer, not a
+person, and `client-media` as its Project for Object Storage: the bucket
+policy limits the application alone.
 
 ## How to know it worked
 
@@ -123,7 +128,9 @@ V=$(scw list-object-versions --bucket $B --prefix _infra-check/policy.txt --quer
 scw delete-object --bucket $B --key _infra-check/policy.txt --version-id "$V"   # must answer AccessDenied
 ```
 
-The old version of the test object expires with the rule after 90 days.
+The old version of the test object expires with the rule after 90 days. On
+2026-12-12 the key was refused the delete of the old version and of the
+delete marker, both with `AccessDenied`.
 
 ## Restore a deleted file
 
@@ -170,7 +177,9 @@ restore 2026-12-11T12:00:00Z '<folder>/**'
 `copy` adds and never deletes, so files added since that time stay. Each
 object comes back under its own key with its `Content-Type` and
 `Cache-Control`, which the application needs for its public addresses. The
-next daily run copies it again as a current object.
+next daily run copies it again as a current object. On 2026-12-12 a test image
+that a run had deleted from the copy came back to `alarmimk-media` this way
+with the same sha256, `Content-Type` and `Cache-Control`.
 
 The application must still know the file. When it deleted the database row
 with the file, the row has to come back as well, from the PostgreSQL backup
