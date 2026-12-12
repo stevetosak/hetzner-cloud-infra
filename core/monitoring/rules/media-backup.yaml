@@ -1,0 +1,44 @@
+# The daily copy of the clients' media buckets (core/media-backup; Plan:
+# client media backup).
+#
+#   KubeJobFailed         (the chart's) a run that failed, 15 minutes after
+#   ClientMediaCopyLate   no run has succeeded for 30 hours, whatever the
+#                         reason: failed, never started, suspended
+#
+# 30 hours: the job runs each day at 02:30 UTC, so a missed day is reported at
+# 08:30 UTC. A CronJob that never had a success has no series for its last
+# one; its own age counts then.
+#
+# No absent(): a rehearsal runs these rules without the CronJob, and the stage
+# monitoring-clean refuses any alert. On live Argo CD puts a deleted CronJob
+# back (selfHeal).
+#
+# Unit tests: rules/tests/media-backup.test.yaml, run by check-rules.sh.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: media-backup
+  namespace: monitoring
+spec:
+  groups:
+    - name: media-backup
+      rules:
+        - alert: ClientMediaCopyLate
+          expr: |
+            time() - (
+              max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{namespace="media-backup"})
+                or
+              max by (namespace, cronjob) (kube_cronjob_created{namespace="media-backup"})
+            ) > 30 * 3600
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The clients' media buckets were not copied for {{ $value | humanizeDuration }}."
+            description: >-
+              No run of {{ $labels.namespace }}/{{ $labels.cronjob }} has succeeded
+              for more than 30 hours, so a file uploaded since then exists only in
+              Cloudflare R2. The last run's log names the bucket and the error:
+              kubectl -n {{ $labels.namespace }} get jobs, then kubectl -n
+              {{ $labels.namespace }} logs job/<name>. The steps after that:
+              docs/runbook/back-up-a-client-media-bucket.md.

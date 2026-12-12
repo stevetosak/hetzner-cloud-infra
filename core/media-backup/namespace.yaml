@@ -1,0 +1,6 @@
+# The client media copy's own namespace (Plan: client media backup). It holds
+# the one CronJob and the two keys, so no Application can read them.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: media-backup
