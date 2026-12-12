@@ -252,3 +252,32 @@ expiry of non-current versions, the expiry of delete markers and the abort of
 multipart uploads; no API call is needed. The keys were checked on
 2026-11-14: each lists only its own bucket, each read-only key is refused a
 write, and both buckets read back versioning and the 30-day rule.
+
+**2026-12-12 — the clients' media copies share one Project, and a bucket
+policy guards them.** The amendments of 2026-11-08 and 2026-11-14 give every
+Scaleway bucket a Project of its own, because Scaleway's IAM grants Object
+Storage per Project and has no condition on one bucket. The daily copy of the
+clients' media buckets
+([client media backup Plan](../plans/client-media-backup-each-client-bucket-has-an-off-account-copy.md))
+does not follow that split. All its buckets sit in one Project,
+`client-media`, with one IAM application, `client-media-copy`, whose policy
+carries the same four permission sets as Stalwart's key. A Project for each
+client would mean a new application, a new key and a new Secret for each of
+them, all held by the same job in the same namespace, so the split would
+separate nothing. The mail buckets keep their own Projects: their keys belong
+to different programs.
+
+The four permission sets leave one gap that a copy cannot accept.
+`ObjectStorageObjectsDelete` covers the delete of an old version too, so a
+stolen key could remove a file and the old version that makes the removal
+recoverable. Each bucket of the Project therefore carries a bucket policy.
+With the policy version `2023-04-17` Scaleway permits only what both the IAM
+policy and the bucket policy allow (its bucket-policies page, read
+2026-12-12). The policy lists the actions the copy and a restore need, and
+`s3:DeleteObjectVersion` is not among them. The organisation's owner can
+always replace the policy, so the operator can still empty a bucket.
+
+Old versions are kept for 90 days, not the mail bucket's 30. A client's
+database can be restored to any moment of the last 30 days
+([ADR 0003](./0003-recoverability.md)), and a file has to outlive the row that
+names it.
