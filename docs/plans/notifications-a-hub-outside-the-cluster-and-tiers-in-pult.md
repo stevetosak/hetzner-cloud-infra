@@ -74,17 +74,43 @@ until the first push measures it.
 
 ## Part A: proof on the phone
 
-The phone's system can hold back a push for an app that is closed. If it does,
-the transport has to change and the hub with it, so no code for the hub is
-written before this proof. The work is in `pult`; this part only waits for it.
+The phone's system can hold back a push for an app that is closed. Had it done
+so, the transport would have had to change and the hub with it, so no code for
+the hub was written before this proof. The work was done in `pult`.
+
+**FCM holds, and the design above stays.** On 2026-12-13 `pult` sent
+high-priority data messages from a laptop to the debug build of the app, each
+to an app proven closed. Every push arrived, started the app, and got a receipt
+back:
+
+| State of the phone | Sent | Received | Worst delay |
+|---|---|---|---|
+| App swiped away | 10 | 10 | 0.5 s |
+| All recent apps cleared | 10 | 10 | 0.5 s |
+| Locked, Do Not Disturb on | 30, 10 on each of three channels | 30 | 0.6 s |
+| Asleep in deep idle, Do Not Disturb on | 10 | 10 | 1.4 s |
+
+The only phone setting it needs is the permission to show notifications. An
+alarm channel sounds through Do Not Disturb with no further access, as long as
+Do Not Disturb on the phone allows alarms.
+
+A missing receipt does not prove a missing alert. In one push outside the table
+the message arrived, but the phone ended the app to free memory before the
+receipt was out.
+
+Some states are not tested yet: the sound of an alarm out of deep idle, a whole
+night, mobile data only, the battery saver, a restart with the app not opened,
+the release build, and the system's pause of unused apps. Telegram therefore
+keeps carrying the Alarms until `pult` has run these checks, which are part of
+[its own Plan](https://github.com/stevetosak/pult/blob/master/docs/plans/notifications-a-panel-of-its-own.md).
 
 **Done when:** `pult` reports, with the pushes sent, the pushes received and
 the delay, that a push over FCM arrives with the app closed, the phone asleep
 and Do Not Disturb on, and names the phone settings it needs; or reports that
 it does not, and the operator has chosen another transport.
 
-- [ ] Wait for the proof from `pult`, record its result here, and confirm or
-      change the design above.
+- [x] Wait for the proof from `pult`, record its result here, and confirm or
+      change the design above: FCM holds, and the design stays.
 
 ## Part B: the hub
 
